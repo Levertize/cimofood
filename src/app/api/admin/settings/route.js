@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import {
   getAuthenticatedAdmin,
@@ -26,6 +27,10 @@ export async function PATCH(request) {
   try {
     const body = await request.json();
     const settings = await updateSiteSettings(body);
+    revalidatePath("/");
+    revalidatePath("/katalog");
+    revalidatePath("/checkout");
+    revalidatePath("/cek-pesanan");
     return NextResponse.json({ settings });
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 400 });

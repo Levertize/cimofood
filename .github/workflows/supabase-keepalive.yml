@@ -1,0 +1,29 @@
+name: Supabase Anti Auto-Pause Keep-Alive
+
+on:
+  schedule:
+    # Berjalan otomatis setiap 3 hari pukul 03:00 UTC (10:00 WIB) agar Supabase Free Tier tidak auto-pause
+    - cron: "0 3 */3 * *"
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping endpoint /api/health CimoFood
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$SITE_URL" ]; then
+            echo "Variabel repository SITE_URL belum diatur. Lewati ping sampai toko di-deploy."
+            exit 0
+          fi
+          TARGET="${SITE_URL%/}/api/health"
+          if [ -n "$CRON_SECRET" ]; then
+            curl -fsS -H "Authorization: Bearer $CRON_SECRET" "$TARGET"
+          else
+            curl -fsS "$TARGET"
+          fi
+          echo ""
+          echo "Keep-alive Supabase berhasil dijalankan."

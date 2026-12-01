@@ -6,7 +6,12 @@ import {
   ORDER_FLOW_STEPS,
   ORDER_STATUS_META,
 } from "@/lib/constants";
-import { formatRupiah, normalizeWhatsapp } from "@/lib/pricing";
+import {
+  extractBankAccountNumber,
+  formatRupiah,
+  getCourierTrackingUrl,
+  normalizeWhatsapp,
+} from "@/lib/pricing";
 import {
   removeRecentOrder,
   syncRecentOrderStatuses,
@@ -95,8 +100,24 @@ export function TrackOrderView({
   const [confirmingReceipt, setConfirmingReceipt] = useState(false);
   const [receiptMsg, setReceiptMsg] = useState("");
   const [receiptErr, setReceiptErr] = useState("");
+  const [copiedField, setCopiedField] = useState("");
 
   const proofInputRef = useRef(null);
+  const copyTimerRef = useRef(0);
+
+  async function handleCopyValue(fieldKey, value) {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(String(value));
+      setCopiedField(fieldKey);
+      if (copyTimerRef.current) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedField("");
+      }, 2000);
+    } catch {
+      // Abaikan jika browser membatasi akses clipboard
+    }
+  }
   const syncedListRef = useRef(false);
   const returnSyncedRef = useRef(false);
 
@@ -339,6 +360,14 @@ export function TrackOrderView({
   const order = result?.order;
   const paymentInfo = result?.paymentInfo;
   const activeMidtrans = result?.midtransConfig || midtransConfig;
+  const vaMinAmount = Number(activeMidtrans?.vaMinAmount ?? 75000);
+  const isVaEligible = order
+    ? Number(order.total_amount || 0) >= vaMinAmount
+    : false;
+  const courierTrackUrl = order?.tracking_number
+    ? getCourierTrackingUrl(order.courier)
+    : null;
+  const extractedAccount = extractBankAccountNumber(paymentInfo?.bank_info);
   const statusMeta = order
     ? ORDER_STATUS_META[order.status] || {
         label: order.status,
@@ -617,13 +646,40 @@ export function TrackOrderView({
             )}
 
             {order.tracking_number && (
-              <div className="rounded-xl border border-forest bg-sand p-4">
-                <p className="text-xs font-semibold text-forest">
-                  Nomor Resi Pengiriman ({order.courier})
-                </p>
-                <p className="mt-1 font-display text-2xl font-bold text-ink tabular-nums">
-                  {order.tracking_number}
-                </p>
+              <div className="rounded-xl border border-forest bg-sand p-4 space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-forest">
+                    Nomor Resi Pengiriman ({order.courier})
+                  </p>
+                  <p className="mt-1 font-display text-2xl font-bold text-ink tabular-nums">
+                    {order.tracking_number}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyValue("resi", order.tracking_number)
+                    }
+                    className="min-h-10 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas"
+                  >
+                    {copiedField === "resi" ? "Resi Disalin" : "Salin Resi"}
+                  </button>
+                  {courierTrackUrl ? (
+                    <a
+                      href={courierTrackUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="min-h-10 inline-flex items-center rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95"
+                    >
+                      Lacak di Web {order.courier}
+                    </a>
+                  ) : (
+                    <span className="inline-flex min-h-10 items-center text-xs text-muted">
+                      Pengantaran kurir lokal langsung ke alamat penerima
+                    </span>
+                  )}
+                </div>
               </div>
             )}
 
@@ -813,16 +869,34 @@ export function TrackOrderView({
                   </div>
 
                   <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="rounded-md border border-subtle bg-surface px-2.5 py-1 font-medium text-ink">
-                      QRIS Instan
+                    <span className="rounded-md border border-forest bg-surface px-2.5 py-1 font-semibold text-forest">
+                      QRIS Instan (Semua Bank &amp; E-Wallet)
                     </span>
                     <span className="rounded-md border border-subtle bg-surface px-2.5 py-1 font-medium text-ink">
-                      VA BCA / BNI / BRI / Mandiri
+                      GoPay / ShopeePay
                     </span>
-                    <span className="rounded-md border border-subtle bg-surface px-2.5 py-1 font-medium text-ink">
-                      GoPay / OVO / Dana / ShopeePay
+                    <span
+                      className={`rounded-md border px-2.5 py-1 font-medium ${
+                        isVaEligible
+                          ? "border-subtle bg-surface text-ink"
+                          : "border-subtle bg-canvas text-muted"
+                      }`}
+                    >
+                      {isVaEligible
+                        ? "VA BCA / BNI / BRI / Mandiri"
+                        : `VA Bank (Min. ${formatRupiah(vaMinAmount)})`}
                     </span>
                   </div>
+
+                  {!isVaEligible && (
+                    <p className="text-xs leading-relaxed text-muted">
+                      Untuk tagihan di bawah {formatRupiah(vaMinAmount)},
+                      pembayaran otomatis mengaktifkan{" "}
+                      <strong>QRIS Instan &amp; E-Wallet</strong>. Jika ingin
+                      transfer antar-rekening bank nominal kecil, pilih tab{" "}
+                      <strong>Transfer Bank / QRIS Toko (Manual)</strong>.
+                    </p>
+                  )}
 
                   {snapMsg && (
                     <div
@@ -923,6 +997,43 @@ export function TrackOrderView({
                         {paymentInfo?.bank_info ||
                           "Hubungi admin via WhatsApp untuk informasi rekening atau QRIS."}
                       </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {(extractedAccount || paymentInfo?.bank_info) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyValue(
+                              "rekening",
+                              extractedAccount || paymentInfo?.bank_info
+                            )
+                          }
+                          className="min-h-10 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas"
+                        >
+                          {copiedField === "rekening"
+                            ? extractedAccount
+                              ? "Nomor Rekening Disalin"
+                              : "Info Rekening Disalin"
+                            : extractedAccount
+                            ? `Salin Nomor Rekening (${extractedAccount})`
+                            : "Salin Info Rekening"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleCopyValue(
+                            "nominal",
+                            Math.round(Number(order.total_amount || 0))
+                          )
+                        }
+                        className="min-h-10 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas tabular-nums"
+                      >
+                        {copiedField === "nominal"
+                          ? "Nominal Disalin"
+                          : `Salin Nominal (${formatRupiah(order.total_amount)})`}
+                      </button>
                     </div>
 
                     {paymentInfo?.qris_image_url && (

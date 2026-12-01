@@ -17,12 +17,18 @@ const NAV_ITEMS = [
   { href: "/cek-pesanan", label: "Cek Pesanan" },
 ];
 
-export function SiteHeader() {
+export function SiteHeader({ packingFee }) {
   const pathname = usePathname();
-  const { totalCount, setDrawerOpen } = useCart();
+  const { totalCount, setDrawerOpen, setPackingFee } = useCart();
   const recentOrders = useRecentOrders();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const syncedOnceRef = useRef(false);
+
+  useEffect(() => {
+    if (packingFee !== undefined && Number.isFinite(Number(packingFee))) {
+      setPackingFee(Number(packingFee));
+    }
+  }, [packingFee, setPackingFee]);
 
   const activeOrders = recentOrders.filter(
     (item) => !["selesai", "dibatalkan"].includes(item.status)

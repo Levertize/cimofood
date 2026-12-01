@@ -1,15 +1,24 @@
 import crypto from "node:crypto";
-import { cleanEnvValue, isRealEnvValue } from "./supabase/config";
+import { cleanEnvValue, isRealEnvValue } from "./supabase/config.js";
 
-/**
- * Reads and normalizes Midtrans Sandbox/Production configuration from environment variables.
- */
+export const DEFAULT_MIDTRANS_VA_MIN_AMOUNT = 75000;
+
+export function getMidtransVaMinAmount() {
+  const raw = cleanEnvValue(process.env.MIDTRANS_VA_MIN_AMOUNT);
+  if (!raw) return DEFAULT_MIDTRANS_VA_MIN_AMOUNT;
+  const parsed = Math.round(Number(raw));
+  return Number.isFinite(parsed) && parsed >= 0
+    ? parsed
+    : DEFAULT_MIDTRANS_VA_MIN_AMOUNT;
+}
+
 export function getMidtransConfig() {
   const isProduction =
     cleanEnvValue(process.env.MIDTRANS_IS_PRODUCTION) === "true";
   const clientKey = cleanEnvValue(process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY);
   const serverKey = cleanEnvValue(process.env.MIDTRANS_SERVER_KEY);
   const configured = isRealEnvValue(clientKey) && isRealEnvValue(serverKey);
+  const vaMinAmount = getMidtransVaMinAmount();
 
   const snapBaseUrl = isProduction
     ? "https://app.midtrans.com"
@@ -23,24 +32,89 @@ export function getMidtransConfig() {
     clientKey,
     serverKey,
     configured,
+    vaMinAmount,
     snapBaseUrl,
     apiBaseUrl,
     snapScriptUrl: `${snapBaseUrl}/snap/snap.js`,
   };
 }
 
-/**
- * Exposes strictly non-secret Midtrans client configuration for browser Snap checkout.
- */
 export function getPublicMidtransConfig() {
-  const { configured, clientKey, snapScriptUrl, isProduction } =
+  const { configured, clientKey, snapScriptUrl, isProduction, vaMinAmount } =
     getMidtransConfig();
   return {
     enabled: configured,
     clientKey: configured ? clientKey : "",
     snapScriptUrl,
     isProduction,
+    vaMinAmount,
   };
+}
+
+// Batasi Virtual Account pada order kecil agar biaya tetap Rp4.440 tidak menggerus ujrah produk eceran.
+export function resolveEnabledMidtransChannels(
+  grossAmount,
+  vaMinAmount = getMidtransVaMinAmount()
+) {
+  const override = cleanEnvValue(process.env.MIDTRANS_ENABLED_PAYMENTS);
+  if (override) {
+    const custom = override
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (custom.length > 0) return custom;
+  }
+
+  const lowFeeChannels = ["other_qris", "gopay", "shopeepay"];
+  if (Number(grossAmount || 0) >= Number(vaMinAmount || 0)) {
+    return [
+      ...lowFeeChannels,
+      "bca_va",
+      "bni_va",
+      "bri_va",
+      "echannel",
+      "permata_va",
+    ];
+  }
+  return lowFeeChannels;
+}
+
+export function estimateMidtransFee(payload, grossAmountInput) {
+  const grossAmount = Math.max(
+    0,
+    Math.round(Number(grossAmountInput ?? payload?.gross_amount ?? 0))
+  );
+  if (grossAmount <= 0) return 0;
+
+  const explicitFee = Number(payload?.merchant_fee ?? payload?.fee_amount ?? 0);
+  if (Number.isFinite(explicitFee) && explicitFee > 0) {
+    return Math.round(explicitFee);
+  }
+
+  const type = String(payload?.payment_type || "").toLowerCase();
+  if (type === "qris" || type === "other_qris") {
+    return Math.round(grossAmount * 0.007);
+  }
+  if (type === "gopay" || type === "shopeepay") {
+    return Math.round(grossAmount * 0.02);
+  }
+  if (
+    type === "bank_transfer" ||
+    type === "echannel" ||
+    type === "permata" ||
+    Array.isArray(payload?.va_numbers) ||
+    Boolean(payload?.permata_va_number) ||
+    Boolean(payload?.bill_key)
+  ) {
+    return 4440;
+  }
+  if (type === "cstore") {
+    return 5550;
+  }
+  if (type === "credit_card") {
+    return Math.round(grossAmount * 0.029) + 2220;
+  }
+  return 0;
 }
 
 function buildBasicAuthHeader(serverKey) {
@@ -48,9 +122,6 @@ function buildBasicAuthHeader(serverKey) {
   return `Basic ${encoded}`;
 }
 
-/**
- * Verifies a Midtrans HTTP notification SHA-512 signature using timing-safe comparison.
- */
 export function verifyMidtransSignature(payload, serverKey) {
   const orderId = String(payload?.order_id || "");
   const statusCode = String(payload?.status_code || "");
@@ -76,9 +147,6 @@ export function verifyMidtransSignature(payload, serverKey) {
   return crypto.timingSafeEqual(incomingBuf, expectedBuf);
 }
 
-/**
- * Returns true when a Midtrans transaction payload represents settled funds ready to pack.
- */
 export function isMidtransPaidStatus(payload) {
   const status = String(payload?.transaction_status || "").toLowerCase();
   const fraud = String(payload?.fraud_status || "").toLowerCase();
@@ -89,17 +157,11 @@ export function isMidtransPaidStatus(payload) {
   return false;
 }
 
-/**
- * Returns true when a Midtrans payment attempt has expired or been canceled/denied.
- */
 export function isMidtransClosedAttemptStatus(transactionStatus) {
   const normalized = String(transactionStatus || "").toLowerCase();
   return ["deny", "cancel", "expire", "failure"].includes(normalized);
 }
 
-/**
- * Formats a concise human-readable payment method label from a Midtrans notification/status payload.
- */
 export function formatMidtransPaymentMethod(payload) {
   const type = String(payload?.payment_type || "").toLowerCase();
   if (!type) return null;
@@ -117,9 +179,6 @@ export function formatMidtransPaymentMethod(payload) {
   return type;
 }
 
-/**
- * Extracts a bank VA number, QRIS acquirer ref, or Midtrans transaction reference.
- */
 export function extractMidtransReference(payload) {
   if (Array.isArray(payload?.va_numbers) && payload.va_numbers[0]?.va_number) {
     return `${String(payload.va_numbers[0].bank || "VA").toUpperCase()} ${
@@ -143,7 +202,9 @@ function buildSnapItemDetails(order, totalAmount) {
     id: String(it.variant_id || `item-${idx + 1}`).slice(0, 50),
     price: Math.max(0, Math.round(Number(it.unit_sell_price || 0))),
     quantity: Math.max(1, Math.round(Number(it.quantity || 1))),
-    name: `${it.product_name || "Cimoring"} (${it.size_label || ""})`.trim().slice(0, 50),
+    name: `${it.product_name || "Cimoring"} (${it.size_label || ""})`
+      .trim()
+      .slice(0, 50),
   }));
 
   const packingFee = Math.max(0, Math.round(Number(order.packing_fee || 0)));
@@ -170,15 +231,13 @@ function buildSnapItemDetails(order, totalAmount) {
   return itemSum === totalAmount ? mapped : null;
 }
 
-/**
- * Creates a Midtrans Snap transaction token and redirect URL for a confirmed order.
- */
 export async function createMidtransSnapTransaction({
   order,
   gatewayOrderId,
   originUrl = "",
 }) {
-  const { configured, serverKey, snapBaseUrl } = getMidtransConfig();
+  const { configured, serverKey, snapBaseUrl, vaMinAmount } =
+    getMidtransConfig();
   if (!configured) {
     throw new Error(
       "Kunci Midtrans belum dikonfigurasi pada environment variables."
@@ -195,6 +254,7 @@ export async function createMidtransSnapTransaction({
       order_id: gatewayOrderId,
       gross_amount: grossAmount,
     },
+    enabled_payments: resolveEnabledMidtransChannels(grossAmount, vaMinAmount),
     customer_details: {
       first_name: String(order.customer_name || "Pembeli CimoFood").slice(0, 50),
       phone: String(order.customer_whatsapp || "").slice(0, 20),
@@ -239,9 +299,6 @@ export async function createMidtransSnapTransaction({
   };
 }
 
-/**
- * Fetches live transaction status from Midtrans Core API /v2/{order_id}/status.
- */
 export async function fetchMidtransTransactionStatus(gatewayOrderId) {
   const { configured, serverKey, apiBaseUrl } = getMidtransConfig();
   if (!configured || !gatewayOrderId) return null;

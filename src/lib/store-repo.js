@@ -10,10 +10,14 @@ import {
 import { generateOrderCode, normalizeWhatsapp } from "./pricing";
 import {
   createSupabaseAdminClient,
+  createSupabasePublicClient,
   createSupabaseServerClient,
 } from "./supabase/server";
 import {
+  assertLocalPreviewAllowed,
   cleanEnvValue,
+  isLocalReadFallbackAllowed,
+  isPreviewAuthAllowed,
   isRealEnvValue,
   isSupabaseConfigured,
 } from "./supabase/config";
@@ -25,6 +29,7 @@ import {
 } from "./media-storage";
 import {
   createMidtransSnapTransaction,
+  estimateMidtransFee,
   extractMidtransReference,
   fetchMidtransTransactionStatus,
   formatMidtransPaymentMethod,
@@ -33,8 +38,14 @@ import {
   isMidtransPaidStatus,
   verifyMidtransSignature,
 } from "./midtrans";
+import {
+  isTelegramConfigured,
+  notifyMidtransPaidTelegram,
+  notifyNewOrderTelegram,
+  notifyPaymentProofTelegram,
+} from "./telegram";
 
-export { isSupabaseConfigured };
+export { isPreviewAuthAllowed, isSupabaseConfigured };
 
 async function enrichOrderWithMedia(admin, row) {
   if (!row) return null;
@@ -66,7 +77,23 @@ function isAuthorizedAdminUser(user) {
   return allowed.includes(String(user.email || "").trim().toLowerCase());
 }
 
-async function readLocalDb() {
+function normalizeStaticProductImageUrl(imageUrl) {
+  if (typeof imageUrl !== "string") return imageUrl;
+  if (imageUrl.startsWith("/images/") && /\.jpg$/i.test(imageUrl)) {
+    return imageUrl.replace(/\.jpg$/i, ".webp");
+  }
+  return imageUrl;
+}
+
+async function readLocalDb({ allowBuildRead = false } = {}) {
+  if (allowBuildRead) {
+    if (!isLocalReadFallbackAllowed()) {
+      assertLocalPreviewAllowed("pembacaan data toko");
+    }
+  } else {
+    assertLocalPreviewAllowed("akses penyimpanan lokal");
+  }
+
   try {
     const raw = await fs.readFile(LOCAL_DB_PATH, "utf8");
     const parsed = JSON.parse(raw);
@@ -83,7 +110,10 @@ async function readLocalDb() {
         ) {
           return { ...p, image_url: freshImg };
         }
-        return p;
+        return {
+          ...p,
+          image_url: normalizeStaticProductImageUrl(p.image_url),
+        };
       });
     }
     memoryFallbackDb = parsed;
@@ -95,30 +125,33 @@ async function readLocalDb() {
       orders: [],
       settings: structuredClone(INITIAL_SITE_SETTINGS),
     };
-    await writeLocalDb(seeded);
+    if (isPreviewAuthAllowed()) {
+      await writeLocalDb(seeded);
+    }
     return seeded;
   }
 }
 
 async function writeLocalDb(data) {
+  assertLocalPreviewAllowed("penulisan penyimpanan lokal");
   memoryFallbackDb = data;
   try {
     await fs.writeFile(LOCAL_DB_PATH, JSON.stringify(data, null, 2), "utf8");
   } catch {
-    // Gunakan fallback memori jika direktori server bersifat read-only
+    // Hanya dipakai pada mode development lokal
   }
 }
 
 export async function getCatalogData() {
   if (!isSupabaseConfigured()) {
-    const db = await readLocalDb();
+    const db = await readLocalDb({ allowBuildRead: true });
     const products = db.products
       .filter((p) => p.is_active)
       .sort((a, b) => a.sort_order - b.sort_order);
     return { products, isPreviewMode: true };
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabasePublicClient();
   const { data: products, error: prodError } = await supabase
     .from("products")
     .select("*")
@@ -136,6 +169,7 @@ export async function getCatalogData() {
 
   const enriched = (products || []).map((p) => ({
     ...p,
+    image_url: normalizeStaticProductImageUrl(p.image_url),
     variants: (variants || []).filter((v) => v.product_id === p.id),
   }));
 
@@ -168,6 +202,7 @@ export async function getAdminCatalogData() {
 
   const enriched = (products || []).map((p) => ({
     ...p,
+    image_url: normalizeStaticProductImageUrl(p.image_url),
     variants: (variants || []).filter((v) => v.product_id === p.id),
   }));
 
@@ -176,11 +211,11 @@ export async function getAdminCatalogData() {
 
 export async function getSiteSettings() {
   if (!isSupabaseConfigured()) {
-    const db = await readLocalDb();
+    const db = await readLocalDb({ allowBuildRead: true });
     return { settings: db.settings, isPreviewMode: true };
   }
 
-  const supabase = await createSupabaseServerClient();
+  const supabase = createSupabasePublicClient();
   const { data, error } = await supabase
     .from("site_settings")
     .select("*")
@@ -194,7 +229,33 @@ export async function getSiteSettings() {
   };
 }
 
+function isUniqueConstraintError(err) {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || "").toLowerCase();
+  return (
+    code === "23505" ||
+    msg.includes("duplicate key") ||
+    msg.includes("orders_order_code_key")
+  );
+}
+
+function isMissingRpcFunctionError(err) {
+  if (!err) return false;
+  const code = String(err.code || "");
+  const msg = String(err.message || "").toLowerCase();
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    msg.includes("cimofood_create_order")
+  );
+}
+
 export async function createOrder(input) {
+  if (String(input?.website || "").trim()) {
+    throw new Error("Permintaan pesanan tidak dapat diproses.");
+  }
+
   const customerName = String(input.customerName || "").trim();
   const customerWhatsapp = normalizeWhatsapp(input.customerWhatsapp);
   const shippingAddress = String(input.shippingAddress || "").trim();
@@ -261,11 +322,16 @@ export async function createOrder(input) {
     });
   }
 
-  const orderCode = generateOrderCode();
-  const nowIso = new Date().toISOString();
+  const totalAmount = subtotalSell + packingFee;
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
+    let orderCode = generateOrderCode();
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      if (!db.orders.some((o) => o.order_code === orderCode)) break;
+      orderCode = generateOrderCode();
+    }
+    const nowIso = new Date().toISOString();
     const newOrder = {
       id: `ord-${Date.now()}`,
       order_code: orderCode,
@@ -277,7 +343,7 @@ export async function createOrder(input) {
       subtotal_base: subtotalBase,
       packing_fee: packingFee,
       shipping_cost: 0,
-      total_amount: subtotalSell + packingFee,
+      total_amount: totalAmount,
       status: "menunggu_konfirmasi",
       payment_proof_url: null,
       payment_provider: null,
@@ -298,43 +364,99 @@ export async function createOrder(input) {
     };
     db.orders.unshift(newOrder);
     await writeLocalDb(db);
+    await notifyNewOrderTelegram(newOrder);
     return { order: newOrder, settings };
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: orderRow, error: orderErr } = await admin
-    .from("orders")
-    .insert({
-      order_code: orderCode,
-      customer_name: customerName,
-      customer_whatsapp: customerWhatsapp,
-      shipping_address: shippingAddress,
-      courier,
-      subtotal_sell: subtotalSell,
-      subtotal_base: subtotalBase,
-      packing_fee: packingFee,
-      shipping_cost: 0,
-      total_amount: subtotalSell + packingFee,
-      status: "menunggu_konfirmasi",
-      referral_code: referralCode,
-      notes: notes || null,
-    })
-    .select("*")
-    .single();
+  const MAX_RETRIES = 3;
+  let lastError = null;
 
-  if (orderErr) throw new Error(orderErr.message);
+  for (let attempt = 0; attempt < MAX_RETRIES; attempt += 1) {
+    const orderCode = generateOrderCode();
 
-  const itemsWithOrderId = orderItems.map((it) => ({
-    ...it,
-    order_id: orderRow.id,
-  }));
-  const { error: itemsErr } = await admin
-    .from("order_items")
-    .insert(itemsWithOrderId);
+    const { data: rpcOrder, error: rpcErr } = await admin.rpc(
+      "cimofood_create_order",
+      {
+        p_order_code: orderCode,
+        p_customer_name: customerName,
+        p_customer_whatsapp: customerWhatsapp,
+        p_shipping_address: shippingAddress,
+        p_courier: courier,
+        p_subtotal_sell: subtotalSell,
+        p_subtotal_base: subtotalBase,
+        p_packing_fee: packingFee,
+        p_total_amount: totalAmount,
+        p_referral_code: referralCode,
+        p_notes: notes || null,
+        p_items: orderItems,
+      }
+    );
 
-  if (itemsErr) throw new Error(itemsErr.message);
+    if (!rpcErr && rpcOrder) {
+      const createdOrder = { ...rpcOrder, items: orderItems };
+      await notifyNewOrderTelegram(createdOrder);
+      return { order: createdOrder, settings };
+    }
 
-  return { order: { ...orderRow, items: orderItems }, settings };
+    if (rpcErr && isUniqueConstraintError(rpcErr)) {
+      lastError = rpcErr;
+      continue;
+    }
+
+    if (rpcErr && !isMissingRpcFunctionError(rpcErr)) {
+      throw new Error(rpcErr.message);
+    }
+
+    const { data: orderRow, error: orderErr } = await admin
+      .from("orders")
+      .insert({
+        order_code: orderCode,
+        customer_name: customerName,
+        customer_whatsapp: customerWhatsapp,
+        shipping_address: shippingAddress,
+        courier,
+        subtotal_sell: subtotalSell,
+        subtotal_base: subtotalBase,
+        packing_fee: packingFee,
+        shipping_cost: 0,
+        total_amount: totalAmount,
+        status: "menunggu_konfirmasi",
+        referral_code: referralCode,
+        notes: notes || null,
+      })
+      .select("*")
+      .single();
+
+    if (orderErr) {
+      if (isUniqueConstraintError(orderErr)) {
+        lastError = orderErr;
+        continue;
+      }
+      throw new Error(orderErr.message);
+    }
+
+    const itemsWithOrderId = orderItems.map((it) => ({
+      ...it,
+      order_id: orderRow.id,
+    }));
+    const { error: itemsErr } = await admin
+      .from("order_items")
+      .insert(itemsWithOrderId);
+
+    if (itemsErr) {
+      await admin.from("orders").delete().eq("id", orderRow.id);
+      throw new Error(itemsErr.message);
+    }
+
+    const createdOrder = { ...orderRow, items: orderItems };
+    await notifyNewOrderTelegram(createdOrder);
+    return { order: createdOrder, settings };
+  }
+
+  throw new Error(
+    lastError?.message || "Gagal menghasilkan kode pesanan unik. Silakan coba lagi."
+  );
 }
 
 export async function trackOrder(orderCode, whatsapp) {
@@ -387,7 +509,11 @@ export async function attachPaymentProof({
 }) {
   const cleanCode = String(orderCode || "").trim().toUpperCase();
   const cleanWa = normalizeWhatsapp(whatsapp);
-  const { ext, toDataUrl } = validateImageUpload({ fileBuffer, mimeType });
+  const {
+    ext,
+    mimeType: detectedMimeType,
+    toDataUrl,
+  } = validateImageUpload({ fileBuffer, mimeType });
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -409,7 +535,9 @@ export async function attachPaymentProof({
     }
     db.orders[idx].updated_at = new Date().toISOString();
     await writeLocalDb(db);
-    return { order: await enrichOrderWithMedia(null, db.orders[idx]) };
+    const enriched = await enrichOrderWithMedia(null, db.orders[idx]);
+    await notifyPaymentProofTelegram(enriched);
+    return { order: enriched };
   }
 
   const admin = createSupabaseAdminClient();
@@ -430,7 +558,7 @@ export async function attachPaymentProof({
     bucket: "payment-proofs",
     objectPath: storagePath,
     fileBuffer,
-    mimeType,
+    mimeType: detectedMimeType,
   });
 
   const nextStatus = ["menunggu_konfirmasi", "menunggu_pembayaran"].includes(
@@ -456,12 +584,11 @@ export async function attachPaymentProof({
     "payment-proofs",
     existing.payment_proof_url
   );
-  return { order: await enrichOrderWithMedia(admin, updated) };
+  const enriched = await enrichOrderWithMedia(admin, updated);
+  await notifyPaymentProofTelegram(enriched);
+  return { order: enriched };
 }
 
-/**
- * Marks a shipped order as received/completed by the buyer verified by order code + WhatsApp.
- */
 export async function confirmOrderReceipt({ orderCode, whatsapp }) {
   const cleanCode = String(orderCode || "").trim().toUpperCase();
   const cleanWa = normalizeWhatsapp(whatsapp);
@@ -531,6 +658,7 @@ export async function confirmOrderReceipt({ orderCode, whatsapp }) {
 
 export async function getAuthenticatedAdmin() {
   if (!isSupabaseConfigured()) {
+    if (!isPreviewAuthAllowed()) return null;
     const cookieStore = await cookies();
     const isPreviewAdmin = cookieStore.get(PREVIEW_COOKIE)?.value === "1";
     return isPreviewAdmin
@@ -546,10 +674,12 @@ export async function getAuthenticatedAdmin() {
 
 export async function signInAdmin({ email, password }) {
   if (!isSupabaseConfigured()) {
+    assertLocalPreviewAllowed("login dasbor admin");
     const cookieStore = await cookies();
     cookieStore.set(PREVIEW_COOKIE, "1", {
       httpOnly: true,
       sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
       path: "/",
       maxAge: 60 * 60 * 12,
     });
@@ -606,9 +736,11 @@ export async function signInAdmin({ email, password }) {
 }
 
 export async function signOutAdmin() {
-  if (!isSupabaseConfigured()) {
-    const cookieStore = await cookies();
+  const cookieStore = await cookies();
+  if (cookieStore.has(PREVIEW_COOKIE)) {
     cookieStore.delete(PREVIEW_COOKIE);
+  }
+  if (!isSupabaseConfigured()) {
     return;
   }
 
@@ -849,6 +981,42 @@ export async function updateProduct(productId, payload) {
   return { ...rest, variants: product_variants || [] };
 }
 
+export async function checkDatabaseHealth() {
+  const checkedAt = new Date().toISOString();
+  if (!isSupabaseConfigured()) {
+    if (!isPreviewAuthAllowed()) {
+      throw new Error(
+        "Konfigurasi Supabase belum lengkap pada mode production."
+      );
+    }
+    return {
+      ok: true,
+      mode: "local_preview",
+      dbAlive: false,
+      checkedAt,
+    };
+  }
+
+  const supabase = createSupabasePublicClient();
+  const { data, error } = await supabase
+    .from("site_settings")
+    .select("updated_at")
+    .eq("id", 1)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return {
+    ok: true,
+    mode: "supabase",
+    dbAlive: true,
+    settingsUpdatedAt: data?.updated_at || null,
+    checkedAt,
+  };
+}
+
 export async function getBackendReadiness() {
   const supabaseConfigured = isSupabaseConfigured();
   const adminEmails = getAllowedAdminEmails();
@@ -858,6 +1026,8 @@ export async function getBackendReadiness() {
   );
   const midtransProduction =
     cleanEnvValue(process.env.MIDTRANS_IS_PRODUCTION) === "true";
+  const telegramConfigured = isTelegramConfigured();
+  const siteUrlConfigured = isRealEnvValue(process.env.NEXT_PUBLIC_SITE_URL);
 
   if (!supabaseConfigured) {
     return {
@@ -870,6 +1040,8 @@ export async function getBackendReadiness() {
       adminEmailCount: adminEmails.length,
       midtransConfigured,
       midtransProduction,
+      telegramConfigured,
+      siteUrlConfigured,
       error: null,
     };
   }
@@ -896,6 +1068,8 @@ export async function getBackendReadiness() {
       adminEmailCount: adminEmails.length,
       midtransConfigured,
       midtransProduction,
+      telegramConfigured,
+      siteUrlConfigured,
       error:
         prodRes.error?.message ||
         evtRes.error?.message ||
@@ -913,6 +1087,8 @@ export async function getBackendReadiness() {
       adminEmailCount: adminEmails.length,
       midtransConfigured,
       midtransProduction,
+      telegramConfigured,
+      siteUrlConfigured,
       error: err.message,
     };
   }
@@ -972,11 +1148,12 @@ export async function updateSiteSettings(payload) {
   return data;
 }
 
-/**
- * Uploads or replaces the store QRIS image in public storage bucket product-images.
- */
 export async function uploadStoreQrisImage({ fileBuffer, mimeType }) {
-  const { ext, toDataUrl } = validateImageUpload({ fileBuffer, mimeType });
+  const {
+    ext,
+    mimeType: detectedMimeType,
+    toDataUrl,
+  } = validateImageUpload({ fileBuffer, mimeType });
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -1001,7 +1178,7 @@ export async function uploadStoreQrisImage({ fileBuffer, mimeType }) {
     bucket: "product-images",
     objectPath,
     fileBuffer,
-    mimeType,
+    mimeType: detectedMimeType,
     isPublic: true,
   });
 
@@ -1024,9 +1201,6 @@ export async function uploadStoreQrisImage({ fileBuffer, mimeType }) {
   return { settings: data };
 }
 
-/**
- * Removes the configured store QRIS image and deletes the previous object quietly.
- */
 export async function clearStoreQrisImage() {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -1065,14 +1239,15 @@ export async function clearStoreQrisImage() {
   return { settings: data };
 }
 
-/**
- * Attaches an admin 4-layer packing proof photo to an order in private bucket payment-proofs.
- */
 export async function attachPackingProof({ orderId, fileBuffer, mimeType }) {
   if (!orderId) {
     throw new Error("ID pesanan wajib disertakan.");
   }
-  const { ext, toDataUrl } = validateImageUpload({ fileBuffer, mimeType });
+  const {
+    ext,
+    mimeType: detectedMimeType,
+    toDataUrl,
+  } = validateImageUpload({ fileBuffer, mimeType });
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -1099,7 +1274,7 @@ export async function attachPackingProof({ orderId, fileBuffer, mimeType }) {
     bucket: "payment-proofs",
     objectPath: storagePath,
     fileBuffer,
-    mimeType,
+    mimeType: detectedMimeType,
   });
 
   const { data: updated, error: updateErr } = await admin
@@ -1121,9 +1296,6 @@ export async function attachPackingProof({ orderId, fileBuffer, mimeType }) {
   return { order: await enrichOrderWithMedia(admin, updated) };
 }
 
-/**
- * Clears the 4-layer packing proof photo from an order.
- */
 export async function clearPackingProof(orderId) {
   if (!orderId) {
     throw new Error("ID pesanan wajib disertakan.");
@@ -1213,6 +1385,7 @@ async function applyMidtransNotificationToOrder({ admin, order, payload }) {
   const isPaid = isMidtransPaidStatus(payload);
   const isClosedAttempt = isMidtransClosedAttemptStatus(txStatus);
   const paidAmount = Math.round(Number(payload?.gross_amount || 0));
+  const newlyPaid = isPaid && !order.paid_at;
 
   if (
     isPaid &&
@@ -1241,6 +1414,11 @@ async function applyMidtransNotificationToOrder({ admin, order, payload }) {
       updates.status = "dikemas";
     }
     updates.paid_at = order.paid_at || new Date().toISOString();
+    const existingFee = Math.max(0, Math.round(Number(order.payment_fee || 0)));
+    updates.payment_fee =
+      existingFee > 0
+        ? existingFee
+        : estimateMidtransFee(payload, paidAmount || order.total_amount);
   } else if (isClosedAttempt && !order.paid_at) {
     updates.payment_snap_token = null;
     updates.payment_redirect_url = null;
@@ -1252,8 +1430,12 @@ async function applyMidtransNotificationToOrder({ admin, order, payload }) {
     if (idx === -1) throw new Error("Pesanan tidak ditemukan.");
     db.orders[idx] = { ...db.orders[idx], ...updates };
     await writeLocalDb(db);
+    const enriched = await enrichOrderWithMedia(null, db.orders[idx]);
+    if (newlyPaid) {
+      await notifyMidtransPaidTelegram(enriched);
+    }
     return {
-      order: await enrichOrderWithMedia(null, db.orders[idx]),
+      order: enriched,
       paid: isPaid,
       transactionStatus: txStatus,
     };
@@ -1269,16 +1451,18 @@ async function applyMidtransNotificationToOrder({ admin, order, payload }) {
   if (updateErr) throw new Error(updateErr.message);
   await recordMidtransEventSafely(admin, order.id, payload);
 
+  const enriched = await enrichOrderWithMedia(admin, updated);
+  if (newlyPaid) {
+    await notifyMidtransPaidTelegram(enriched);
+  }
+
   return {
-    order: await enrichOrderWithMedia(admin, updated),
+    order: enriched,
     paid: isPaid,
     transactionStatus: txStatus,
   };
 }
 
-/**
- * Creates or reuses a Midtrans Snap token for an order ready for payment.
- */
 export async function createMidtransPaymentSession({
   orderCode,
   whatsapp,
@@ -1423,9 +1607,6 @@ export async function createMidtransPaymentSession({
   };
 }
 
-/**
- * Verifies an incoming Midtrans HTTP webhook notification and transitions paid orders to dikemas.
- */
 export async function processMidtransWebhook(payload) {
   const { configured, serverKey } = getMidtransConfig();
   if (!configured) {
@@ -1491,9 +1672,6 @@ export async function processMidtransWebhook(payload) {
   return { ok: true, ...result };
 }
 
-/**
- * Actively queries Midtrans Core API transaction status for buyer checkout reconciliation (ideal for localhost).
- */
 export async function syncMidtransPaymentStatus({ orderCode, whatsapp }) {
   const { order } = await trackOrder(orderCode, whatsapp);
   if (!order.payment_order_id) {

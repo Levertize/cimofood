@@ -1,4 +1,4 @@
--- Skema Database, RLS, & Storage CimoFood (Supabase / PostgreSQL)
+-- Skema Database, RLS, Fungsi Transaksi Atomik, & Storage CimoFood (Supabase / PostgreSQL)
 -- Aman dijalankan berulang (idempoten) di SQL Editor Supabase.
 
 create extension if not exists "pgcrypto";
@@ -6,6 +6,7 @@ create extension if not exists "pgcrypto";
 create or replace function public.cimofood_set_updated_at()
 returns trigger
 language plpgsql
+set search_path = public
 as $$
 begin
   new.updated_at = now();
@@ -79,7 +80,6 @@ create table if not exists public.orders (
   updated_at timestamptz not null default now()
 );
 
--- Tambahan kolom idempoten jika tabel orders sudah dibuat sebelumnya
 alter table public.orders add column if not exists payment_provider text;
 alter table public.orders add column if not exists payment_order_id text;
 alter table public.orders add column if not exists payment_snap_token text;
@@ -124,14 +124,14 @@ create table if not exists public.site_settings (
   updated_at timestamptz not null default now()
 );
 
--- Indeks untuk query tracking order, antrean admin, dan webhook pembayaran
+create index if not exists idx_product_variants_product_id on public.product_variants (product_id);
+create index if not exists idx_order_items_order_id on public.order_items (order_id);
 create index if not exists idx_orders_code_wa on public.orders (order_code, customer_whatsapp);
 create index if not exists idx_orders_payment_order_id on public.orders (payment_order_id);
 create index if not exists idx_orders_status on public.orders (status);
 create index if not exists idx_payment_events_order_id on public.payment_events (order_id);
 create index if not exists idx_payment_events_gateway_id on public.payment_events (gateway_order_id);
 
--- Trigger updated_at otomatis
 drop trigger if exists trg_orders_updated_at on public.orders;
 create trigger trg_orders_updated_at
   before update on public.orders
@@ -142,8 +142,92 @@ create trigger trg_site_settings_updated_at
   before update on public.site_settings
   for each row execute function public.cimofood_set_updated_at();
 
+-- Fungsi transaksi atomik pembuatan order + order_items (SECURITY INVOKER, hanya untuk service_role)
+create or replace function public.cimofood_create_order(
+  p_order_code text,
+  p_customer_name text,
+  p_customer_whatsapp text,
+  p_shipping_address text,
+  p_courier text,
+  p_subtotal_sell integer,
+  p_subtotal_base integer,
+  p_packing_fee integer,
+  p_total_amount integer,
+  p_referral_code text,
+  p_notes text,
+  p_items jsonb
+)
+returns public.orders
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_order public.orders;
+begin
+  insert into public.orders (
+    order_code,
+    customer_name,
+    customer_whatsapp,
+    shipping_address,
+    courier,
+    subtotal_sell,
+    subtotal_base,
+    packing_fee,
+    shipping_cost,
+    total_amount,
+    status,
+    referral_code,
+    notes
+  ) values (
+    p_order_code,
+    p_customer_name,
+    p_customer_whatsapp,
+    p_shipping_address,
+    p_courier,
+    p_subtotal_sell,
+    p_subtotal_base,
+    p_packing_fee,
+    0,
+    p_total_amount,
+    'menunggu_konfirmasi',
+    p_referral_code,
+    p_notes
+  )
+  returning * into v_order;
+
+  insert into public.order_items (
+    order_id,
+    variant_id,
+    product_name,
+    size_label,
+    quantity,
+    unit_base_price,
+    unit_sell_price
+  )
+  select
+    v_order.id,
+    nullif(item ->> 'variant_id', '')::uuid,
+    coalesce(item ->> 'product_name', 'Cimoring'),
+    coalesce(item ->> 'size_label', ''),
+    (item ->> 'quantity')::integer,
+    (item ->> 'unit_base_price')::integer,
+    (item ->> 'unit_sell_price')::integer
+  from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) as item;
+
+  return v_order;
+end;
+$$;
+
+revoke all on function public.cimofood_create_order(
+  text, text, text, text, text, integer, integer, integer, integer, text, text, jsonb
+) from public, anon, authenticated;
+
+grant execute on function public.cimofood_create_order(
+  text, text, text, text, text, integer, integer, integer, integer, text, text, jsonb
+) to service_role;
+
 -- RLS: Publik hanya boleh membaca produk aktif, varian, dan pengaturan toko.
--- Tabel transaksi (orders, order_items, payment_events) & penulisan admin diakses server via SERVICE_ROLE_KEY atau admin ber-role JWT khusus.
 alter table public.products enable row level security;
 alter table public.product_variants enable row level security;
 alter table public.orders enable row level security;
@@ -170,45 +254,44 @@ drop policy if exists "Authenticated admin full access products" on public.produ
 create policy "Authenticated admin full access products"
   on public.products for all
   to authenticated
-  using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
-  with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+  using (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
+  with check (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
 
 drop policy if exists "Authenticated admin full access variants" on public.product_variants;
 create policy "Authenticated admin full access variants"
   on public.product_variants for all
   to authenticated
-  using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
-  with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+  using (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
+  with check (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
 
 drop policy if exists "Authenticated admin full access orders" on public.orders;
 create policy "Authenticated admin full access orders"
   on public.orders for all
   to authenticated
-  using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
-  with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+  using (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
+  with check (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
 
 drop policy if exists "Authenticated admin full access order_items" on public.order_items;
 create policy "Authenticated admin full access order_items"
   on public.order_items for all
   to authenticated
-  using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
-  with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+  using (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
+  with check (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
 
 drop policy if exists "Authenticated admin full access payment_events" on public.payment_events;
 create policy "Authenticated admin full access payment_events"
   on public.payment_events for all
   to authenticated
-  using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
-  with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+  using (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
+  with check (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
 
 drop policy if exists "Authenticated admin full access site_settings" on public.site_settings;
 create policy "Authenticated admin full access site_settings"
   on public.site_settings for all
   to authenticated
-  using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
-  with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+  using (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
+  with check (coalesce((select auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
 
--- Storage buckets
 insert into storage.buckets (id, name, public)
 values ('product-images', 'product-images', true)
 on conflict (id) do nothing;
@@ -217,7 +300,6 @@ insert into storage.buckets (id, name, public)
 values ('payment-proofs', 'payment-proofs', false)
 on conflict (id) do nothing;
 
--- Pengaturan awal toko
 insert into public.site_settings (id, admin_whatsapp, bank_info, packing_fee, pirt_number, halal_number)
 values (
   1,
@@ -229,17 +311,16 @@ values (
 )
 on conflict (id) do nothing;
 
--- Seed awal produk Cimoring (sesuai data toko aktif; harga tetap bisa diubah lewat /admin)
 with inserted_products as (
   insert into public.products (slug, name, category, description, image_url, is_active, sort_order)
   values
-    ('pedas', 'Cimoring Pedas', 'varian', 'Keripik aci renyah dengan baluran bumbu cabai pedas gurih.', '/images/cimoring-pedas.jpg', true, 1),
-    ('balado', 'Cimoring Balado', 'varian', 'Bumbu balado manis pedas yang akrab untuk camilan harian atau oleh-oleh.', '/images/cimoring-balado.jpg', true, 2),
-    ('original', 'Cimoring Original', 'varian', 'Gurih murni tanpa bumbu tabur. Dikemas dengan tekanan kardus lebih ringan agar kantong tetap rapat.', '/images/cimoring-original.jpg', true, 3),
-    ('barbecue', 'Cimoring Barbecue', 'varian', 'Rasa panggang manis gurih dengan aroma smokey ringan untuk semua usia.', '/images/cimoring-barbecue.jpg', true, 4),
-    ('balado-asin', 'Cimoring Balado Asin', 'varian', 'Kombinasi balado ringan dan rasa asin gurih yang seimbang.', '/images/cimoring-balado-asin.jpg', true, 5),
+    ('pedas', 'Cimoring Pedas', 'varian', 'Keripik aci renyah dengan baluran bumbu cabai pedas gurih.', '/images/cimoring-pedas.webp', true, 1),
+    ('balado', 'Cimoring Balado', 'varian', 'Bumbu balado manis pedas yang akrab untuk camilan harian atau oleh-oleh.', '/images/cimoring-balado.webp', true, 2),
+    ('original', 'Cimoring Original', 'varian', 'Gurih murni tanpa bumbu tabur. Dikemas dengan tekanan kardus lebih ringan agar kantong tetap rapat.', '/images/cimoring-original.webp', true, 3),
+    ('barbecue', 'Cimoring Barbecue', 'varian', 'Rasa panggang manis gurih dengan aroma smokey ringan untuk semua usia.', '/images/cimoring-barbecue.webp', true, 4),
+    ('balado-asin', 'Cimoring Balado Asin', 'varian', 'Kombinasi balado ringan dan rasa asin gurih yang seimbang.', '/images/cimoring-balado-asin.webp', true, 5),
     ('varian-6-pending', '[Varian ke-6: Konfirmasi Mitra]', 'varian', 'Slot varian rasa ke-6 menunggu konfirmasi nama rasa dan harga resmi dari UMKM Cimoring.', '/placeholders/product-placeholder.svg', false, 6),
-    ('hampers-lebaran', 'Paket Hampers Cimoring', 'hampers', 'Paket bundling isi pilihan varian dalam kemasan hadiah rapi dan kartu ucapan untuk oleh-oleh atau Lebaran.', '/images/cimoring-hampers.jpg', true, 7)
+    ('hampers-lebaran', 'Paket Hampers Cimoring', 'hampers', 'Paket bundling isi pilihan varian dalam kemasan hadiah rapi dan kartu ucapan untuk oleh-oleh atau Lebaran.', '/images/cimoring-hampers.webp', true, 7)
   on conflict (slug) do nothing
   returning id, slug
 )
@@ -272,3 +353,7 @@ join (
     ('hampers-lebaran', 'Bundling 3 Rasa', 750, 60000, 78000, null::integer, true, null::text)
 ) as v(slug, size_label, weight_grams, base_price, sell_price, shopee_price, is_available, stock_note)
 on p.slug = v.slug;
+
+update public.products
+set image_url = regexp_replace(image_url, '\.jpg$', '.webp', 'i')
+where image_url like '/images/%.jpg';

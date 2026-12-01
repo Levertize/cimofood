@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { readImageFromFormData } from "@/lib/media-storage";
 import {
@@ -21,6 +22,7 @@ export async function POST(request) {
     );
 
     const { settings } = await uploadStoreQrisImage({ fileBuffer, mimeType });
+    revalidatePath("/cek-pesanan");
     return NextResponse.json({ settings });
   } catch (err) {
     return NextResponse.json(
@@ -38,6 +40,7 @@ export async function DELETE() {
 
   try {
     const { settings } = await clearStoreQrisImage();
+    revalidatePath("/cek-pesanan");
     return NextResponse.json({ settings });
   } catch (err) {
     return NextResponse.json(

@@ -5,6 +5,8 @@ import { cleanEnvValue, normalizeSupabaseUrl } from "./config";
 
 export async function createSupabaseServerClient() {
   const cookieStore = await cookies();
+  const isProd = process.env.NODE_ENV === "production";
+
   return createServerClient(
     normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL),
     cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
@@ -16,12 +18,28 @@ export async function createSupabaseServerClient() {
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
+              cookieStore.set(name, value, {
+                ...options,
+                secure: isProd ? true : options?.secure,
+              })
             );
           } catch {
-            // Diabaikan saat dipanggil dari Server Component yang read-only
+            // Diabaikan saat dipanggil dari Server Component yang read-only; refresh ditangani src/proxy.js
           }
         },
+      },
+    }
+  );
+}
+
+export function createSupabasePublicClient() {
+  return createClient(
+    normalizeSupabaseUrl(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    cleanEnvValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
+    {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
       },
     }
   );

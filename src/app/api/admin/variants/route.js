@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import {
   getAdminCatalogData,
@@ -28,6 +29,8 @@ export async function PATCH(request) {
     const body = await request.json();
     if (body.productId) {
       const product = await updateProduct(body.productId, body);
+      revalidatePath("/");
+      revalidatePath("/katalog");
       return NextResponse.json({ product });
     }
     if (!body.variantId) {
@@ -37,6 +40,8 @@ export async function PATCH(request) {
       );
     }
     const variant = await updateVariant(body.variantId, body);
+    revalidatePath("/");
+    revalidatePath("/katalog");
     return NextResponse.json({ variant });
   } catch (err) {
     return NextResponse.json({ error: err.message }, { status: 400 });

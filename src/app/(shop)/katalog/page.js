@@ -4,10 +4,12 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { CatalogView } from "@/components/CatalogView";
 import { getCatalogData, getSiteSettings } from "@/lib/store-repo";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 60;
 
 export const metadata = {
   title: "Katalog Produk | CimoFood",
+  description:
+    "Daftar varian rasa Cimoring (Pedas, Balado, Original, Barbecue, Balado Asin) ukuran 200 g hingga bal 2 kg serta paket hampers oleh-oleh.",
 };
 
 export default async function KatalogPage() {
@@ -15,10 +17,11 @@ export default async function KatalogPage() {
     getCatalogData(),
     getSiteSettings(),
   ]);
+  const packingFee = Number(settings?.packing_fee ?? 2000);
 
   return (
     <>
-      <SiteHeader />
+      <SiteHeader packingFee={packingFee} />
       <main id="main-content" className="flex-1">
         <Suspense
           fallback={
@@ -27,10 +30,7 @@ export default async function KatalogPage() {
             </div>
           }
         >
-          <CatalogView
-            products={products}
-            packingFee={Number(settings?.packing_fee ?? 2000)}
-          />
+          <CatalogView products={products} packingFee={packingFee} />
         </Suspense>
       </main>
       <SiteFooter settings={settings} />

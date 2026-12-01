@@ -30,7 +30,7 @@ Dibatasi 2 warna inti merek + 1 warna aksen + netral hangat (`R-29`):
   - **Golden Crunch (`#B45309` untuk latar tombol/badge teks putih `5.02:1`, `#9A4206` untuk teks di atas `#FAF8F4` `6.27:1`):** Penanda keemasan keripik renyah dan status menunggu konfirmasi/verifikasi.
 - **Deliberate Single Accent (1 Aksen):**
   - **Chili Terracotta (`#C83E2B` default dengan teks putih `5.02:1`; `#B33220` untuk state hover dan teks aksen di atas `#FAF8F4` `5.83:1`):** Dipakai khusus pada CTA utama pembelian, indikator jumlah keranjang, dan sorotan rasa pedas.
-- **Theme Mode:** Light mode tetap (*fixed light*), dipilih karena warna terang bersih lebih menggugah selera untuk produk makanan kemasan dan memudahkan pembacaan di layar HP saat siang hari (`R-21`).
+- **Theme Mode:** Default *Light Mode* (`#FAF8F4` Alabaster Hangat) yang menggugah selera untuk produk makanan kemasan di siang hari, dilengkapi *Warm Espresso Dark Mode* opsional (`html[data-theme="dark"]`: canvas `#121110`, surface `#1C1A17`, teks utama `#F5F2EB`) melalui tombol `ThemeToggle` di header untuk kenyamanan layar malam hari. Seluruh pasangan warna gelap menjaga kontras WCAG AA dan menghormati `prefers-reduced-motion`.
 
 ## Typography (`R-06`)
 - **Display / Headings:** **`Fraunces`** (via `next/font/google`). Serif modern berkarakter lembut dan organik yang cocok dengan citra camilan tradisional sejak 2017 yang dikemas modern, sekaligus jauh dari font SaaS standar AI.
@@ -44,7 +44,7 @@ Dibatasi 2 warna inti merek + 1 warna aksen + netral hangat (`R-29`):
   - Animasi GSAP hanya menggerakkan `transform` (`x`, `y`, `scale`, `rotate`) dan `opacity`.
   - Tidak ada animasi loop tanpa henti.
   - Seluruh animasi non-esensial wajib berhenti jika pengguna mengaktifkan `prefers-reduced-motion: reduce`.
-  - Gambar hero dimuat sebagai `<img>` dengan dimensi eksplisit dan `fetchpriority="high"` tanpa `loading="lazy"`.
+  - Gambar hero dimuat sebagai `<img>` terkompresi WebP (`/images/hero-cimoring.webp`) dengan dimensi eksplisit dan `fetchpriority="high"` tanpa `loading="lazy"`, sedangkan gambar produk di bawah lipatan memakai `loading="lazy"` dan `decoding="async"`.
 
 ## Placeholder & Asset Policy (`R-23`, `R-38`)
 - Sebelum foto produk asli dan logo diterima dari tim/mitra:

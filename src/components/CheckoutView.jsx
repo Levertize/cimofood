@@ -21,6 +21,7 @@ export function CheckoutView({ packingFee }) {
   const [paymentMethod, setPaymentMethod] = useState(PAYMENT_METHODS[0].id);
   const [notes, setNotes] = useState("");
   const [referralCode, setReferralCode] = useState("");
+  const [website, setWebsite] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -72,6 +73,7 @@ export function CheckoutView({ packingFee }) {
           courier,
           notes: composedNotes,
           referralCode,
+          website,
           items: items.map((it) => ({
             variantId: it.variantId,
             quantity: it.quantity,
@@ -301,6 +303,19 @@ export function CheckoutView({ packingFee }) {
 
           {/* Kartu 1: Alamat & Kontak Penerima */}
           <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6 space-y-4">
+            <div className="sr-only" aria-hidden="true">
+              <label htmlFor="checkout-website-hp">Jangan isi kolom ini</label>
+              <input
+                id="checkout-website-hp"
+                type="text"
+                name="website"
+                tabIndex={-1}
+                autoComplete="off"
+                value={website}
+                onChange={(e) => setWebsite(e.target.value)}
+              />
+            </div>
+
             <div className="flex items-center justify-between border-b border-subtle pb-3">
               <h2 className="font-display text-xl font-bold text-ink">
                 1. Alamat Pengiriman
@@ -581,7 +596,7 @@ export function CheckoutView({ packingFee }) {
                 3. Metode Pembayaran
               </h2>
               <span className="text-xs font-semibold text-forest">
-                Tanpa biaya tambahan
+                Tanpa biaya admin pembeli
               </span>
             </div>
 

@@ -7,11 +7,16 @@ import {
   getSiteSettings,
   listAdminOrders,
 } from "@/lib/store-repo";
+import { getSiteUrl } from "@/lib/supabase/config";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Dasbor Pengelola | CimoFood",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default async function AdminPage() {
@@ -35,6 +40,7 @@ export default async function AdminPage() {
       backendStatus={backendStatus}
       adminEmail={admin.email}
       isPreviewMode={admin.isPreviewMode}
+      siteUrl={getSiteUrl()}
     />
   );
 }
