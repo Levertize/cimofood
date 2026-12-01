@@ -32,17 +32,17 @@ export const COURIERS = [
 export const PAYMENT_METHODS = [
   {
     id: "midtrans_auto",
-    label: "Bayar Otomatis (QRIS Instan, VA Bank, E-Wallet)",
+    label: "Bayar Otomatis (QRIS Instan, E-Wallet, VA Bank)",
     badge: "Rekomendasi",
     description:
-      "Pembayaran otomatis via Midtrans Snap setelah ongkos kirim dikonfirmasi admin. Status langsung masuk Sedang Dikemas tanpa perlu upload bukti manual.",
+      "Pembayaran otomatis via Midtrans Snap setelah ongkos kirim dikonfirmasi admin (QRIS & E-Wallet untuk semua nominal, Virtual Account untuk total >= Rp75.000). Status langsung masuk Sedang Dikemas.",
   },
   {
     id: "manual_transfer",
     label: "Transfer Bank / Scan QRIS Toko (Manual)",
-    badge: "Alternatif",
+    badge: "Semua Nominal",
     description:
-      "Transfer ke rekening resmi CimoFood atau scan QRIS toko di halaman Cek Pesanan, lalu unggah foto bukti transfer untuk dicek admin.",
+      "Transfer ke rekening resmi CimoFood atau scan QRIS toko di halaman Cek Pesanan tanpa batas minimum, lalu unggah foto bukti transfer untuk diverifikasi admin.",
   },
 ];
 
@@ -106,9 +106,6 @@ export const ADMIN_ORDER_STATUS_OPTIONS = [
   "dibatalkan",
 ];
 
-/**
- * Maps any database order status (including legacy intermediate statuses) to the 5-step visual index.
- */
 export function getOrderFlowStepIndex(status) {
   if (status === "verifikasi_bayar") return 1;
   if (status === "dibayar") return 2;
@@ -159,7 +156,7 @@ export const INITIAL_PRODUCTS = [
     name: "Cimoring Pedas",
     category: "varian",
     description: "Keripik aci renyah dengan baluran bumbu cabai pedas gurih.",
-    image_url: "/images/cimoring-pedas.jpg",
+    image_url: "/images/cimoring-pedas.webp",
     is_active: true,
     sort_order: 1,
     variants: [
@@ -175,7 +172,7 @@ export const INITIAL_PRODUCTS = [
     name: "Cimoring Balado",
     category: "varian",
     description: "Bumbu balado manis pedas yang akrab untuk camilan harian atau oleh-oleh.",
-    image_url: "/images/cimoring-balado.jpg",
+    image_url: "/images/cimoring-balado.webp",
     is_active: true,
     sort_order: 2,
     variants: [
@@ -191,7 +188,7 @@ export const INITIAL_PRODUCTS = [
     name: "Cimoring Original",
     category: "varian",
     description: "Gurih murni tanpa bumbu tabur. Dikemas dengan tekanan kardus lebih ringan agar kantong tetap rapat.",
-    image_url: "/images/cimoring-original.jpg",
+    image_url: "/images/cimoring-original.webp",
     is_active: true,
     sort_order: 3,
     variants: [
@@ -207,7 +204,7 @@ export const INITIAL_PRODUCTS = [
     name: "Cimoring Barbecue",
     category: "varian",
     description: "Rasa panggang manis gurih dengan aroma smokey ringan untuk semua usia.",
-    image_url: "/images/cimoring-barbecue.jpg",
+    image_url: "/images/cimoring-barbecue.webp",
     is_active: true,
     sort_order: 4,
     variants: [
@@ -223,7 +220,7 @@ export const INITIAL_PRODUCTS = [
     name: "Cimoring Balado Asin",
     category: "varian",
     description: "Kombinasi balado ringan dan rasa asin gurih yang seimbang.",
-    image_url: "/images/cimoring-balado-asin.jpg",
+    image_url: "/images/cimoring-balado-asin.webp",
     is_active: true,
     sort_order: 5,
     variants: [
@@ -252,7 +249,7 @@ export const INITIAL_PRODUCTS = [
     name: "Paket Hampers Cimoring",
     category: "hampers",
     description: "Paket bundling isi pilihan varian dalam kemasan hadiah rapi dan kartu ucapan untuk oleh-oleh atau Lebaran.",
-    image_url: "/images/cimoring-hampers.jpg",
+    image_url: "/images/cimoring-hampers.webp",
     is_active: true,
     sort_order: 7,
     variants: [

@@ -1,6 +1,7 @@
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/components/CartProvider";
+import { getSiteUrl } from "@/lib/supabase/config";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -14,10 +15,37 @@ const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
 });
 
+const siteUrl = getSiteUrl();
+
 export const metadata = {
+  metadataBase: new URL(siteUrl),
   title: "CimoFood | Reseller Resmi UMKM Cimoring",
   description:
-    "Camilan keripik Cimoring asli berizin PIRT dan Halal sejak 2017. Pesan langsung dari produsen dengan kemasan aman 4 lapis.",
+    "Camilan keripik Cimoring asli berizin PIRT dan Halal sejak 2017. Pesan langsung dari produsen dengan kemasan aman 4 lapis dan harga transparan.",
+  openGraph: {
+    title: "CimoFood | Keripik Cimoring Asli PIRT & Halal",
+    description:
+      "Pesan keripik Cimoring renyah langsung dari mitra produsen sejak 2017. Tersedia kemasan 200 g hingga bal 2 kg dengan pengemasan aman 4 lapis.",
+    url: "/",
+    siteName: "CimoFood",
+    locale: "id_ID",
+    type: "website",
+    images: [
+      {
+        url: "/images/og-cimofood.jpg",
+        width: 1200,
+        height: 630,
+        alt: "CimoFood - Reseller Resmi UMKM Cimoring",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "CimoFood | Keripik Cimoring Asli PIRT & Halal",
+    description:
+      "Camilan keripik Cimoring asli sejak 2017 dengan pengemasan aman 4 lapis.",
+    images: ["/images/og-cimofood.jpg"],
+  },
 };
 
 export default function RootLayout({ children }) {

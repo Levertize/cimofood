@@ -12,8 +12,9 @@ Ikuti langkah berurutan ini saat membuat proyek Supabase pertama kali agar websi
 2. Salin seluruh isi file `supabase/schema.sql` dan tempelkan ke editor, lalu klik **Run**.
 3. Pastikan muncul status sukses. Skema ini membuat:
    - 6 tabel (`products`, `product_variants`, `orders`, `order_items`, `payment_events`, `site_settings`)
+   - Fungsi transaksi atomik `public.cimofood_create_order` (khusus `service_role`)
    - 2 bucket Storage (`product-images` publik dan `payment-proofs` privat)
-   - Kebijakan RLS (Row Level Security) serta data awal 5 varian aktif + slot hampers.
+   - Kebijakan RLS (Row Level Security) serta data awal 5 varian aktif + slot hampers berformat `.webp`.
 
 ## 3. Kunci Pendaftaran Publik & Buat Akun Admin
 1. Masuk ke **Authentication -> Sign In / Providers** (atau **Authentication -> Settings**).
@@ -38,5 +39,5 @@ Ikuti langkah berurutan ini saat membuat proyek Supabase pertama kali agar websi
    - Bucket Storage (`product-images`, `payment-proofs`): `Aktif`
    - Pembatasan `ADMIN_EMAILS`: `Aktif`
 
-## Catatan Free Tier Supabase
-Proyek Free Tier akan *auto-pause* jika tidak ada aktivitas selama 7 hari berturut-turut. Selama praktik usaha 8 minggu hingga UAS, kunjungi halaman toko atau dasbor `/admin` secara rutin dan gunakan tombol **Export Laporan CSV** secara berkala sebagai cadangan data penjualan.
+## Catatan Free Tier & Keep-Alive Otomatis
+Proyek Free Tier akan *auto-pause* jika tidak ada aktivitas selama 7 hari berturut-turut. Proyek ini sudah menyediakan endpoint `GET /api/health` dan jadwal otomatis GitHub Actions setiap 3 hari di `.github/workflows/supabase-keepalive.yml` (cukup isi repository variable `SITE_URL` di GitHub setelah hosting aktif). Tetap gunakan tombol **Export Laporan CSV** di `/admin` secara berkala sebagai cadangan data penjualan di Excel/Google Drive.

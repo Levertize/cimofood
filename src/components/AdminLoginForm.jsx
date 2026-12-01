@@ -4,10 +4,14 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
-export function AdminLoginForm({ isPreviewMode }) {
+export function AdminLoginForm({
+  isPreviewMode = false,
+  isMisconfiguredProd = false,
+}) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [website, setWebsite] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -19,7 +23,7 @@ export function AdminLoginForm({ isPreviewMode }) {
       const res = await fetch("/api/admin/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, website }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -55,9 +59,22 @@ export function AdminLoginForm({ isPreviewMode }) {
 
         {isPreviewMode && (
           <div className="rounded-xl border border-amber-bg bg-sand p-4 text-xs leading-relaxed text-ink">
-            <strong>Mode Preview Lokal:</strong> Supabase belum disambungkan di{" "}
-            <code>.env.local</code>. Klik tombol masuk di bawah untuk menguji
-            dasbor dengan penyimpanan lokal sementara.
+            <strong>Mode Preview Development:</strong> Supabase belum diisi di{" "}
+            <code>.env.local</code>. Mode ini hanya aktif di server lokal{" "}
+            <code>next dev</code> dan otomatis terkunci saat build produksi.
+          </div>
+        )}
+
+        {isMisconfiguredProd && (
+          <div
+            role="alert"
+            className="rounded-xl border border-chili bg-canvas p-4 text-xs leading-relaxed text-chili-hover"
+          >
+            <strong>Konfigurasi Produksi Belum Lengkap:</strong> Variabel{" "}
+            <code>NEXT_PUBLIC_SUPABASE_URL</code>,{" "}
+            <code>NEXT_PUBLIC_SUPABASE_ANON_KEY</code>, atau{" "}
+            <code>SUPABASE_SERVICE_ROLE_KEY</code> belum diatur di server. Login
+            preview dinonaktifkan demi keamanan.
           </div>
         )}
 
@@ -71,6 +88,18 @@ export function AdminLoginForm({ isPreviewMode }) {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="sr-only" aria-hidden="true">
+            <label htmlFor="admin-website-hp">Jangan diisi</label>
+            <input
+              id="admin-website-hp"
+              type="text"
+              tabIndex={-1}
+              autoComplete="off"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+            />
+          </div>
+
           {!isPreviewMode && (
             <>
               <div>
@@ -84,10 +113,11 @@ export function AdminLoginForm({ isPreviewMode }) {
                   id="admin-email"
                   type="email"
                   required
+                  disabled={isMisconfiguredProd}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@email.com"
-                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted disabled:opacity-60"
                 />
               </div>
               <div>
@@ -101,10 +131,11 @@ export function AdminLoginForm({ isPreviewMode }) {
                   id="admin-password"
                   type="password"
                   required
+                  disabled={isMisconfiguredProd}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Masukkan kata sandi"
-                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted disabled:opacity-60"
                 />
               </div>
             </>
@@ -112,13 +143,13 @@ export function AdminLoginForm({ isPreviewMode }) {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || isMisconfiguredProd}
             className="min-h-11 w-full rounded-full bg-chili px-5 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
           >
             {loading
               ? "Memproses..."
               : isPreviewMode
-              ? "Masuk Mode Preview Admin"
+              ? "Masuk Mode Preview Lokal"
               : "Masuk Dasbor"}
           </button>
         </form>

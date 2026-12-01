@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -336,7 +336,7 @@ export function LandingExperience({ products, settings }) {
               <div className="md:col-span-6">
                 <div className="relative overflow-hidden rounded-2xl border border-subtle bg-sand aspect-[4/3]">
                   <img
-                    src="/images/hero-cimoring.jpg"
+                    src="/images/hero-cimoring.webp"
                     alt="Ilustrasi foto studio keripik Cimoring dalam kemasan standing pouch"
                     width="800"
                     height="600"
@@ -1045,11 +1045,13 @@ export function LandingExperience({ products, settings }) {
                   <img
                     src={
                       hampersProduct?.image_url ||
-                      "/images/cimoring-hampers.jpg"
+                      "/images/cimoring-hampers.webp"
                     }
                     alt="Ilustrasi paket hampers bundling Cimoring"
                     width="600"
                     height="450"
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover"
                   />
                 </div>

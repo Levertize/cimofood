@@ -8,6 +8,10 @@ export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "Cek Pesanan & Pembayaran | CimoFood",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default async function CekPesananPage({ searchParams }) {
@@ -19,6 +23,7 @@ export default async function CekPesananPage({ searchParams }) {
   const midtransConfig = getPublicMidtransConfig();
 
   const { settings } = await getSiteSettings();
+  const packingFee = Number(settings?.packing_fee ?? 2000);
 
   let initialResult = null;
   let initialError = "";
@@ -41,7 +46,7 @@ export default async function CekPesananPage({ searchParams }) {
 
   return (
     <>
-      <SiteHeader />
+      <SiteHeader packingFee={packingFee} />
       <main id="main-content" className="flex-1">
         <TrackOrderView
           initialCode={code}

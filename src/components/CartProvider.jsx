@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -15,6 +16,16 @@ import { formatRupiah } from "@/lib/pricing";
 const STORAGE_KEY = "cimofood_cart_v1";
 const CART_EVENT = "cimofood-cart-change";
 const CartContext = createContext(null);
+
+function normalizeCartImage(url) {
+  if (typeof url !== "string" || !url) {
+    return "/placeholders/product-placeholder.svg";
+  }
+  if (url.startsWith("/images/") && /\.jpg$/i.test(url)) {
+    return url.replace(/\.jpg$/i, ".webp");
+  }
+  return url;
+}
 
 function subscribeCart(callback) {
   window.addEventListener("storage", callback);
@@ -46,7 +57,7 @@ function writeCartStorage(nextItems) {
   }
 }
 
-export function CartProvider({ children }) {
+export function CartProvider({ children, initialPackingFee = 2000 }) {
   const rawCart = useSyncExternalStore(
     subscribeCart,
     getCartSnapshot,
@@ -56,15 +67,29 @@ export function CartProvider({ children }) {
   const items = useMemo(() => {
     try {
       const parsed = JSON.parse(rawCart);
-      return Array.isArray(parsed) ? parsed : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.map((it) => ({
+        ...it,
+        imageUrl: normalizeCartImage(it.imageUrl),
+      }));
     } catch {
       return [];
     }
   }, [rawCart]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [packingFee, setPackingFeeState] = useState(() =>
+    Math.max(0, Math.round(Number(initialPackingFee ?? 2000)))
+  );
   const drawerRef = useRef(null);
   const lastFocusedRef = useRef(null);
+
+  const setPackingFee = useCallback((nextFee) => {
+    const clean = Math.max(0, Math.round(Number(nextFee ?? 2000)));
+    if (Number.isFinite(clean)) {
+      setPackingFeeState(clean);
+    }
+  }, []);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -101,7 +126,7 @@ export function CartProvider({ children }) {
             variantId: variant.id,
             productId: product.id,
             productName: product.name,
-            imageUrl: product.image_url || "/placeholders/product-placeholder.svg",
+            imageUrl: normalizeCartImage(product.image_url),
             sizeLabel: variant.size_label,
             weightGrams: variant.weight_grams,
             sellPrice: variant.sell_price,
@@ -141,6 +166,8 @@ export function CartProvider({ children }) {
         hydrated: true,
         totalCount,
         subtotal,
+        packingFee,
+        setPackingFee,
         drawerOpen,
         setDrawerOpen,
         addItem,
@@ -254,7 +281,7 @@ export function CartProvider({ children }) {
                 <div className="flex items-center justify-between text-sm text-muted">
                   <span>Biaya Packing 4 Lapis</span>
                   <span className="font-semibold text-ink tabular-nums">
-                    {formatRupiah(2000)}
+                    {formatRupiah(packingFee)}
                   </span>
                 </div>
                 <p className="text-xs text-muted">

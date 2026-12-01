@@ -2,16 +2,50 @@ export const MAX_UPLOAD_IMAGE_BYTES = 2 * 1024 * 1024;
 
 const MIME_TO_EXT = {
   "image/jpeg": "jpg",
+  "image/jpg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
 };
 
-/**
- * Validates an uploaded image buffer by MIME type and 2 MB size cap.
- */
+export function detectImageMagicFormat(fileBuffer) {
+  if (!fileBuffer || fileBuffer.byteLength < 12) {
+    return null;
+  }
+
+  if (
+    fileBuffer[0] === 0xff &&
+    fileBuffer[1] === 0xd8 &&
+    fileBuffer[2] === 0xff
+  ) {
+    return { ext: "jpg", mimeType: "image/jpeg" };
+  }
+
+  if (
+    fileBuffer[0] === 0x89 &&
+    fileBuffer[1] === 0x50 &&
+    fileBuffer[2] === 0x4e &&
+    fileBuffer[3] === 0x47 &&
+    fileBuffer[4] === 0x0d &&
+    fileBuffer[5] === 0x0a &&
+    fileBuffer[6] === 0x1a &&
+    fileBuffer[7] === 0x0a
+  ) {
+    return { ext: "png", mimeType: "image/png" };
+  }
+
+  const riff = Buffer.from(fileBuffer.subarray(0, 4)).toString("ascii");
+  const webp = Buffer.from(fileBuffer.subarray(8, 12)).toString("ascii");
+  if (riff === "RIFF" && webp === "WEBP") {
+    return { ext: "webp", mimeType: "image/webp" };
+  }
+
+  return null;
+}
+
 export function validateImageUpload({ fileBuffer, mimeType }) {
-  const ext = MIME_TO_EXT[String(mimeType || "").toLowerCase()];
-  if (!ext) {
+  const normalizedMime = String(mimeType || "").trim().toLowerCase();
+  const claimedExt = normalizedMime ? MIME_TO_EXT[normalizedMime] : null;
+  if (normalizedMime && !claimedExt) {
     throw new Error("Format gambar harus JPG, PNG, atau WebP.");
   }
   if (!fileBuffer || fileBuffer.byteLength === 0) {
@@ -20,17 +54,30 @@ export function validateImageUpload({ fileBuffer, mimeType }) {
   if (fileBuffer.byteLength > MAX_UPLOAD_IMAGE_BYTES) {
     throw new Error("Ukuran gambar maksimal 2 MB.");
   }
+
+  const detected = detectImageMagicFormat(fileBuffer);
+  if (!detected) {
+    throw new Error(
+      "Isi file bukan gambar JPG, PNG, atau WebP yang valid."
+    );
+  }
+  if (claimedExt && claimedExt !== detected.ext) {
+    throw new Error(
+      "Tipe file tidak sesuai dengan isi biner gambar sebenarnya."
+    );
+  }
+
   return {
-    ext,
+    ext: detected.ext,
+    mimeType: detected.mimeType,
     toDataUrl() {
-      return `data:${mimeType};base64,${fileBuffer.toString("base64")}`;
+      return `data:${detected.mimeType};base64,${Buffer.from(
+        fileBuffer
+      ).toString("base64")}`;
     },
   };
 }
 
-/**
- * Extracts and validates the first non-empty image file from multipart FormData.
- */
 export async function readImageFromFormData(
   formData,
   fieldNames,
@@ -57,9 +104,6 @@ export async function readImageFromFormData(
   };
 }
 
-/**
- * Extracts the bucket object key from either a raw key or a Supabase public storage URL.
- */
 export function extractStorageObjectPath(bucket, value) {
   if (!value || typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -76,9 +120,6 @@ export function extractStorageObjectPath(bucket, value) {
   return trimmed;
 }
 
-/**
- * Removes an obsolete Supabase Storage object without failing the primary workflow.
- */
 export async function removeStorageObjectQuietly(admin, bucket, value) {
   const objectPath = extractStorageObjectPath(bucket, value);
   if (!objectPath) return;
@@ -89,9 +130,6 @@ export async function removeStorageObjectQuietly(admin, bucket, value) {
   }
 }
 
-/**
- * Uploads an image buffer to Supabase Storage and optionally returns its public URL.
- */
 export async function uploadImageToBucket(
   admin,
   { bucket, objectPath, fileBuffer, mimeType, isPublic = false }
@@ -115,9 +153,6 @@ export async function uploadImageToBucket(
   return { objectPath, publicUrl: data?.publicUrl || null };
 }
 
-/**
- * Generates short-lived signed URLs for private payment and packing proof media.
- */
 export async function resolveOrderMediaUrls(admin, order, expiresInSeconds = 3600) {
   if (!order) {
     return { payment_proof_signed_url: null, packing_proof_signed_url: null };

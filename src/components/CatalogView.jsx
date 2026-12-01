@@ -152,6 +152,8 @@ export function CatalogView({ products, packingFee }) {
                       alt={`Foto ${product.name}`}
                       width="600"
                       height="450"
+                      loading="lazy"
+                      decoding="async"
                       className="h-auto w-full object-cover"
                     />
                   </div>

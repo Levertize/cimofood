@@ -5,11 +5,12 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ADMIN_ORDER_STATUS_OPTIONS, ORDER_STATUS_META } from "@/lib/constants";
 import {
+  buildBuyerUpdateWhatsAppUrl,
   calculateSalesSummary,
   formatRupiah,
-  normalizeWhatsapp,
   ordersToCsv,
 } from "@/lib/pricing";
+import { ThemeToggle } from "./ThemeToggle";
 
 const ORDER_TABS = [
   { id: "semua", label: "Semua" },
@@ -26,6 +27,7 @@ export function AdminDashboard({
   backendStatus,
   adminEmail,
   isPreviewMode,
+  siteUrl = "",
 }) {
   const router = useRouter();
   const [activeNav, setActiveNav] = useState("orders");
@@ -55,6 +57,7 @@ export function AdminDashboard({
   const [uploadingPacking, setUploadingPacking] = useState(false);
   const [drawerFeedback, setDrawerFeedback] = useState("");
   const [drawerError, setDrawerError] = useState("");
+  const [copiedBuyerLink, setCopiedBuyerLink] = useState(false);
 
   const modalRef = useRef(null);
   const qrisInputRef = useRef(null);
@@ -402,6 +405,81 @@ export function AdminDashboard({
     [reportOrders]
   );
 
+  const partnerReadiness = useMemo(() => {
+    const activeVariants = products
+      .filter((p) => p.is_active)
+      .flatMap((p) => p.variants || []);
+    const filledShopeeCount = activeVariants.filter(
+      (v) => v.shopee_price !== null && Number(v.shopee_price) > 0
+    ).length;
+
+    const pirtRaw = String(settings?.pirt_number || "").trim();
+    const halalRaw = String(settings?.halal_number || "").trim();
+    const bankRaw = String(settings?.bank_info || "").trim();
+
+    return [
+      {
+        label: "Nomor WhatsApp Admin",
+        ready: Boolean(String(settings?.admin_whatsapp || "").trim()),
+      },
+      {
+        label: "Rekening Bank / Gambar QRIS",
+        ready:
+          Boolean(settings?.qris_image_url) ||
+          (Boolean(bankRaw) &&
+            bankRaw !== "Transfer Bank & QRIS Resmi CimoFood"),
+      },
+      {
+        label: "Nomor Resmi PIRT",
+        ready:
+          Boolean(pirtRaw) &&
+          pirtRaw !== "Terdaftar Dinas Kesehatan" &&
+          !pirtRaw.startsWith("["),
+      },
+      {
+        label: "Nomor Sertifikat Halal",
+        ready:
+          Boolean(halalRaw) &&
+          halalRaw !== "Tersertifikasi Halal" &&
+          !halalRaw.startsWith("["),
+      },
+      {
+        label: `Harga Pembanding Shopee (${filledShopeeCount}/${activeVariants.length} varian)`,
+        ready:
+          activeVariants.length > 0 &&
+          filledShopeeCount === activeVariants.length,
+      },
+    ];
+  }, [products, settings]);
+
+  function resolveBuyerOrigin() {
+    if (typeof window !== "undefined" && window.location?.origin) {
+      if (
+        !siteUrl ||
+        siteUrl.includes("localhost") ||
+        window.location.hostname === "localhost"
+      ) {
+        return window.location.origin;
+      }
+    }
+    return siteUrl || "http://localhost:3000";
+  }
+
+  async function handleCopyBuyerPaymentLink(order) {
+    if (!order) return;
+    const origin = resolveBuyerOrigin().replace(/\/$/, "");
+    const link = `${origin}/cek-pesanan?code=${encodeURIComponent(
+      order.order_code
+    )}&wa=${encodeURIComponent(order.customer_whatsapp)}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedBuyerLink(true);
+      window.setTimeout(() => setCopiedBuyerLink(false), 2000);
+    } catch {
+      // Abaikan bila clipboard dibatasi browser
+    }
+  }
+
   function handleDownloadCsv() {
     const csv = ordersToCsv(reportOrders);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -452,6 +530,7 @@ export function AdminDashboard({
                 </button>
               );
             })}
+            <ThemeToggle />
             <button
               type="button"
               onClick={handleLogout}
@@ -872,11 +951,15 @@ export function AdminDashboard({
                 </div>
                 <div className="rounded-xl border border-subtle bg-canvas p-4">
                   <dt className="text-xs text-muted">
-                    Total Ujrah Kotor Kelompok
+                    Total Ujrah Bersih Kelompok
                   </dt>
                   <dd className="mt-1 text-2xl font-bold text-chili-hover tabular-nums">
-                    {formatRupiah(summary.totalUjrahGross)}
+                    {formatRupiah(summary.totalUjrahNet)}
                   </dd>
+                  <p className="mt-1 text-[11px] text-muted tabular-nums">
+                    Kotor {formatRupiah(summary.totalUjrahGross)} | Potongan MDR{" "}
+                    {formatRupiah(summary.totalPaymentFees)}
+                  </p>
                 </div>
                 <div className="rounded-xl border border-subtle bg-canvas p-4">
                   <dt className="text-xs text-muted">
@@ -888,10 +971,10 @@ export function AdminDashboard({
                 </div>
                 <div className="rounded-xl border border-subtle bg-canvas p-4">
                   <dt className="text-xs text-muted">
-                    Estimasi Sisihan Infak 2,5% Ujrah
+                    Estimasi Sisihan Infak 2,5% Ujrah Bersih
                   </dt>
                   <dd className="mt-1 text-xl font-bold text-ink tabular-nums">
-                    {formatRupiah(Math.round(summary.totalUjrahGross * 0.025))}
+                    {formatRupiah(summary.estimatedInfaq)}
                   </dd>
                 </div>
               </dl>
@@ -1182,6 +1265,34 @@ export function AdminDashboard({
                           : "Belum dikonfigurasi"}
                       </dd>
                     </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted">Domain NEXT_PUBLIC_SITE_URL</dt>
+                      <dd
+                        className={`font-semibold ${
+                          backendStatus.siteUrlConfigured
+                            ? "text-forest"
+                            : "text-muted"
+                        }`}
+                      >
+                        {backendStatus.siteUrlConfigured
+                          ? "Terpasang"
+                          : "Default Lokal"}
+                      </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="text-muted">Bot Notifikasi Telegram</dt>
+                      <dd
+                        className={`font-semibold ${
+                          backendStatus.telegramConfigured
+                            ? "text-forest"
+                            : "text-muted"
+                        }`}
+                      >
+                        {backendStatus.telegramConfigured
+                          ? "Aktif"
+                          : "Opsional (Belum diisi)"}
+                      </dd>
+                    </div>
                   </dl>
                   {backendStatus.error && (
                     <p className="text-xs text-chili-hover">
@@ -1190,6 +1301,29 @@ export function AdminDashboard({
                   )}
                 </div>
               )}
+
+              <div className="mt-6 border-t border-subtle pt-5 space-y-2.5">
+                <h3 className="text-sm font-semibold text-ink">
+                  Checklist Data Mitra Cimoring (Pra-Rilis)
+                </h3>
+                <ul className="space-y-1.5 rounded-xl border border-subtle bg-canvas p-3.5 text-xs">
+                  {partnerReadiness.map((item) => (
+                    <li
+                      key={item.label}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <span className="text-muted">{item.label}</span>
+                      <span
+                        className={`font-semibold ${
+                          item.ready ? "text-forest" : "text-amber-ink"
+                        }`}
+                      >
+                        {item.ready ? "Lengkap" : "Pending Mitra"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </section>
           </div>
         )}
@@ -1289,6 +1423,12 @@ export function AdminDashboard({
                     <p className="text-muted tabular-nums">
                       Waktu Lunas:{" "}
                       {new Date(selectedOrder.paid_at).toLocaleString("id-ID")}
+                    </p>
+                  )}
+                  {Number(selectedOrder.payment_fee || 0) > 0 && (
+                    <p className="text-muted tabular-nums">
+                      Potongan MDR Gateway:{" "}
+                      {formatRupiah(selectedOrder.payment_fee)}
                     </p>
                   )}
                 </div>
@@ -1496,32 +1636,39 @@ export function AdminDashboard({
                 />
               </div>
 
-              <div className="flex flex-wrap gap-2 pt-2">
+              <div className="space-y-2 pt-2">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="submit"
+                    disabled={savingOrder}
+                    className="flex-1 min-h-11 rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+                  >
+                    {savingOrder ? "Menyimpan..." : "Simpan Perubahan"}
+                  </button>
+                  <a
+                    href={buildBuyerUpdateWhatsAppUrl({
+                      order: selectedOrder,
+                      shippingCost: editShipping,
+                      status: editStatus,
+                      trackingNumber: editTracking,
+                      siteOrigin: resolveBuyerOrigin(),
+                    })}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="min-h-11 inline-flex items-center rounded-full bg-forest px-4 text-sm font-semibold text-white hover:opacity-95"
+                  >
+                    Kabari Pembeli via WA
+                  </a>
+                </div>
                 <button
-                  type="submit"
-                  disabled={savingOrder}
-                  className="flex-1 min-h-11 rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+                  type="button"
+                  onClick={() => handleCopyBuyerPaymentLink(selectedOrder)}
+                  className="min-h-10 w-full rounded-full border border-control bg-canvas px-4 text-xs font-semibold text-ink hover:bg-sand"
                 >
-                  {savingOrder ? "Menyimpan..." : "Simpan Perubahan"}
+                  {copiedBuyerLink
+                    ? "Link Halaman Pembayaran Disalin"
+                    : "Salin Link Langsung Cek Pesanan & Pembayaran Pembeli"}
                 </button>
-                <a
-                  href={`https://wa.me/${normalizeWhatsapp(
-                    selectedOrder.customer_whatsapp
-                  )}?text=${encodeURIComponent(
-                    `Halo ${selectedOrder.customer_name}, update pesanan CimoFood ${selectedOrder.order_code}: total tagihan termasuk ongkir (${selectedOrder.courier}) sebesar ${formatRupiah(
-                      Number(selectedOrder.subtotal_sell) +
-                        Number(selectedOrder.packing_fee) +
-                        Number(editShipping || 0)
-                    )}.${
-                      editTracking ? ` Nomor resi: ${editTracking}.` : ""
-                    }`
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="min-h-11 inline-flex items-center rounded-full bg-forest px-4 text-sm font-semibold text-white hover:opacity-95"
-                >
-                  Kabari Pembeli via WA
-                </a>
               </div>
             </form>
           </aside>
