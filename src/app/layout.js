@@ -1,6 +1,7 @@
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/components/CartProvider";
+import { ThemeSync } from "@/components/ThemeToggle";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -28,11 +29,7 @@ export default function RootLayout({ children }) {
       className={`${fraunces.variable} ${jakarta.variable} antialiased`}
     >
       <body className="min-h-dvh flex flex-col bg-canvas text-ink font-sans">
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `(function(){try{var t=localStorage.getItem("cimofood_theme");if(t==="dark"||t==="light"){document.documentElement.dataset.theme=t;}}catch(e){}})();`,
-          }}
-        />
+        <ThemeSync />
         <a href="#main-content" className="skip-link">
           Langsung ke konten utama
         </a>

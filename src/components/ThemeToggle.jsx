@@ -1,9 +1,27 @@
 "use client";
 
-import { useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
 const THEME_EVENT = "cimofood-theme-change";
 const STORAGE_KEY = "cimofood_theme";
+
+/**
+ * Restores the saved light/dark theme on the client without embedding an inline script tag in RootLayout.
+ */
+export function ThemeSync() {
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved === "dark" || saved === "light") {
+        document.documentElement.dataset.theme = saved;
+        window.dispatchEvent(new Event(THEME_EVENT));
+      }
+    } catch {
+      // Abaikan jika penyimpanan lokal dibatasi browser
+    }
+  }, []);
+  return null;
+}
 
 function subscribeTheme(callback) {
   function onStorage(e) {

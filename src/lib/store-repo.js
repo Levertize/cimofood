@@ -109,6 +109,16 @@ async function writeLocalDb(data) {
   }
 }
 
+function isSupabaseNetworkError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  return (
+    msg.includes("fetch failed") ||
+    msg.includes("enotfound") ||
+    msg.includes("econnrefused") ||
+    msg.includes("etimedout")
+  );
+}
+
 export async function getCatalogData() {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -118,28 +128,42 @@ export async function getCatalogData() {
     return { products, isPreviewMode: true };
   }
 
-  const supabase = await createSupabaseServerClient();
-  const { data: products, error: prodError } = await supabase
-    .from("products")
-    .select("*")
-    .eq("is_active", true)
-    .order("sort_order", { ascending: true });
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: products, error: prodError } = await supabase
+      .from("products")
+      .select("*")
+      .eq("is_active", true)
+      .order("sort_order", { ascending: true });
 
-  if (prodError) throw new Error(prodError.message);
+    if (prodError) throw new Error(prodError.message);
 
-  const { data: variants, error: varError } = await supabase
-    .from("product_variants")
-    .select("*")
-    .order("weight_grams", { ascending: true });
+    const { data: variants, error: varError } = await supabase
+      .from("product_variants")
+      .select("*")
+      .order("weight_grams", { ascending: true });
 
-  if (varError) throw new Error(varError.message);
+    if (varError) throw new Error(varError.message);
 
-  const enriched = (products || []).map((p) => ({
-    ...p,
-    variants: (variants || []).filter((v) => v.product_id === p.id),
-  }));
+    const enriched = (products || []).map((p) => ({
+      ...p,
+      variants: (variants || []).filter((v) => v.product_id === p.id),
+    }));
 
-  return { products: enriched, isPreviewMode: false };
+    return { products: enriched, isPreviewMode: false };
+  } catch (err) {
+    if (isSupabaseNetworkError(err)) {
+      const fallbackProducts = structuredClone(INITIAL_PRODUCTS)
+        .filter((p) => p.is_active)
+        .sort((a, b) => a.sort_order - b.sort_order);
+      return {
+        products: fallbackProducts,
+        isPreviewMode: true,
+        supabaseOffline: true,
+      };
+    }
+    throw err;
+  }
 }
 
 export async function getAdminCatalogData() {
@@ -180,18 +204,29 @@ export async function getSiteSettings() {
     return { settings: db.settings, isPreviewMode: true };
   }
 
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase
-    .from("site_settings")
-    .select("*")
-    .eq("id", 1)
-    .maybeSingle();
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase
+      .from("site_settings")
+      .select("*")
+      .eq("id", 1)
+      .maybeSingle();
 
-  if (error) throw new Error(error.message);
-  return {
-    settings: data || structuredClone(INITIAL_SITE_SETTINGS),
-    isPreviewMode: false,
-  };
+    if (error) throw new Error(error.message);
+    return {
+      settings: data || structuredClone(INITIAL_SITE_SETTINGS),
+      isPreviewMode: false,
+    };
+  } catch (err) {
+    if (isSupabaseNetworkError(err)) {
+      return {
+        settings: structuredClone(INITIAL_SITE_SETTINGS),
+        isPreviewMode: true,
+        supabaseOffline: true,
+      };
+    }
+    throw err;
+  }
 }
 
 export async function createOrder(input) {
@@ -538,10 +573,14 @@ export async function getAuthenticatedAdmin() {
       : null;
   }
 
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data?.user || !isAuthorizedAdminUser(data.user)) return null;
-  return { email: data.user.email, id: data.user.id, isPreviewMode: false };
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data?.user || !isAuthorizedAdminUser(data.user)) return null;
+    return { email: data.user.email, id: data.user.id, isPreviewMode: false };
+  } catch {
+    return null;
+  }
 }
 
 export async function signInAdmin({ email, password }) {
@@ -556,13 +595,31 @@ export async function signInAdmin({ email, password }) {
     return { email: "preview-admin@cimofood.local", isPreviewMode: true };
   }
 
-  const supabase = await createSupabaseServerClient();
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: String(email || "").trim().toLowerCase(),
-    password: String(password || ""),
-  });
+  let data;
+  let error;
+  try {
+    const supabase = await createSupabaseServerClient();
+    const res = await supabase.auth.signInWithPassword({
+      email: String(email || "").trim().toLowerCase(),
+      password: String(password || ""),
+    });
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    if (isSupabaseNetworkError(err)) {
+      throw new Error(
+        "Database Supabase sedang tidak terjangkau (jika pakai Free Tier dan tidak aktif >7 hari, klik Restore Project di dashboard Supabase)."
+      );
+    }
+    throw err;
+  }
 
   if (error) {
+    if (isSupabaseNetworkError(error)) {
+      throw new Error(
+        "Database Supabase sedang tidak terjangkau (jika pakai Free Tier dan tidak aktif >7 hari, klik Restore Project di dashboard Supabase)."
+      );
+    }
     const code = String(error.code || "").toLowerCase();
     const msg = String(error.message || "").toLowerCase();
     if (
