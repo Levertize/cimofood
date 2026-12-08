@@ -3,20 +3,32 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ADMIN_ORDER_STATUS_OPTIONS, ORDER_STATUS_META } from "@/lib/constants";
+import {
+  ADMIN_ORDER_STATUS_OPTIONS,
+  DEFAULT_QRIS_IMAGE_URL,
+  ORDER_STATUS_META,
+} from "@/lib/constants";
 import {
   calculateSalesSummary,
   formatRupiah,
+  getCourierLabel,
   normalizeWhatsapp,
   ordersToCsv,
 } from "@/lib/pricing";
 
 const ORDER_TABS = [
+  { id: "pending", label: "Pesanan Pending" },
+  { id: "diproses", label: "Diproses / Dikirim" },
+  { id: "riwayat", label: "Riwayat" },
   { id: "semua", label: "Semua" },
-  { id: "cek_ongkir", label: "Cek Ongkir" },
-  { id: "menunggu_bayar", label: "Menunggu Bayar" },
-  { id: "dikemas", label: "Sedang Dikemas" },
-  { id: "selesai_kirim", label: "Dikirim & Selesai" },
+];
+
+const PROCESSING_STATUSES = [
+  "menunggu_pembayaran",
+  "verifikasi_bayar",
+  "dibayar",
+  "dikemas",
+  "dikirim",
 ];
 
 export function AdminDashboard({
@@ -33,12 +45,16 @@ export function AdminDashboard({
   const [products, setProducts] = useState(initialProducts || []);
   const [settings, setSettings] = useState(initialSettings);
 
-  const [orderFilter, setOrderFilter] = useState("semua");
+  const [orderFilter, setOrderFilter] = useState("pending");
+  const [historyFilter, setHistoryFilter] = useState("semua");
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [editShipping, setEditShipping] = useState("");
   const [editStatus, setEditStatus] = useState("");
   const [editTracking, setEditTracking] = useState("");
+  const [editAddress, setEditAddress] = useState("");
+  const [editNotes, setEditNotes] = useState("");
   const [savingOrder, setSavingOrder] = useState(false);
+  const [quickUpdatingId, setQuickUpdatingId] = useState("");
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -75,12 +91,51 @@ export function AdminDashboard({
     setEditShipping(String(order.shipping_cost ?? 0));
     setEditStatus(order.status);
     setEditTracking(order.tracking_number || "");
+    setEditAddress(order.shipping_address || "");
+    setEditNotes(order.notes || "");
     setPackingFile(null);
     if (packingInputRef.current) packingInputRef.current.value = "";
     setDrawerFeedback("");
     setDrawerError("");
     setErrorMsg("");
     setFeedback("");
+  }
+
+  async function quickUpdateOrderStatus(order, nextStatus) {
+    setQuickUpdatingId(order.id);
+    setErrorMsg("");
+    setFeedback("");
+    try {
+      const res = await fetch("/api/admin/orders", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          orderId: order.id,
+          status: nextStatus,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Gagal memperbarui status.");
+
+      const updated = {
+        ...data.order,
+        payment_proof_signed_url:
+          data.order.payment_proof_signed_url ?? order.payment_proof_signed_url,
+        packing_proof_signed_url:
+          data.order.packing_proof_signed_url ?? order.packing_proof_signed_url,
+      };
+      setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
+      if (selectedOrder?.id === updated.id) {
+        setSelectedOrder(updated);
+        setEditStatus(updated.status);
+      }
+      const label = ORDER_STATUS_META[updated.status]?.shortLabel || updated.status;
+      setFeedback(`Pesanan ${updated.order_code} diperbarui menjadi ${label}.`);
+    } catch (err) {
+      setErrorMsg(err.message);
+    } finally {
+      setQuickUpdatingId("");
+    }
   }
 
   async function persistOrderUpdate(nextStatus = editStatus) {
@@ -100,6 +155,8 @@ export function AdminDashboard({
           shipping_cost: Number(editShipping || 0),
           status: nextStatus,
           tracking_number: editTracking,
+          shipping_address: editAddress,
+          notes: editNotes,
         }),
       });
       const data = await res.json();
@@ -117,7 +174,8 @@ export function AdminDashboard({
       setEditStatus(updated.status);
       setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
       setSelectedOrder(updated);
-      const msg = `Pesanan ${updated.order_code} diperbarui.`;
+      const label = ORDER_STATUS_META[updated.status]?.shortLabel || updated.status;
+      const msg = `Pesanan ${updated.order_code} diperbarui (${label}).`;
       setDrawerFeedback(msg);
       setFeedback(msg);
     } catch (err) {
@@ -375,20 +433,43 @@ export function AdminDashboard({
     router.refresh();
   }
 
+  const orderCounts = useMemo(() => {
+    const pending = orders.filter(
+      (o) => o.status === "menunggu_konfirmasi"
+    ).length;
+    const diproses = orders.filter((o) =>
+      PROCESSING_STATUSES.includes(o.status)
+    ).length;
+    const riwayat = orders.filter((o) =>
+      ["selesai", "dibatalkan"].includes(o.status)
+    ).length;
+    return {
+      pending,
+      diproses,
+      riwayat,
+      semua: orders.length,
+    };
+  }, [orders]);
+
   const filteredOrders = useMemo(() => {
     return orders.filter((o) => {
       if (orderFilter === "semua") return true;
-      if (orderFilter === "cek_ongkir")
-        return o.status === "menunggu_konfirmasi";
-      if (orderFilter === "menunggu_bayar")
-        return ["menunggu_pembayaran", "verifikasi_bayar"].includes(o.status);
-      if (orderFilter === "dikemas")
-        return ["dibayar", "dikemas"].includes(o.status);
-      if (orderFilter === "selesai_kirim")
-        return ["dikirim", "selesai"].includes(o.status);
+      if (orderFilter === "pending") return o.status === "menunggu_konfirmasi";
+      if (orderFilter === "diproses")
+        return PROCESSING_STATUSES.includes(o.status);
+      if (orderFilter === "riwayat") {
+        if (!["selesai", "dibatalkan"].includes(o.status)) return false;
+        if (historyFilter === "selesai") return o.status === "selesai";
+        if (historyFilter === "dibatalkan") return o.status === "dibatalkan";
+        return true;
+      }
       return true;
     });
-  }, [orders, orderFilter]);
+  }, [orders, orderFilter, historyFilter]);
+
+  const hasCustomQris =
+    Boolean(settings?.qris_image_url) &&
+    settings.qris_image_url !== DEFAULT_QRIS_IMAGE_URL;
 
   const reportOrders = useMemo(() => {
     if (reportRange === "semua" || !reportNow) return orders;
@@ -472,6 +553,26 @@ export function AdminDashboard({
           </div>
         )}
 
+        {!settings?.admin_whatsapp && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-bg bg-surface px-4 py-3 text-sm text-ink"
+          >
+            <p>
+              <strong>Nomor WhatsApp Admin belum diisi.</strong> Lengkapi di
+              tab Rekap &amp; Pengaturan agar tombol konfirmasi pembeli langsung
+              membuka chat WA admin.
+            </p>
+            <button
+              type="button"
+              onClick={() => setActiveNav("reports")}
+              className="min-h-10 rounded-full bg-ink px-4 text-xs font-semibold text-canvas hover:opacity-90"
+            >
+              Isi Nomor WA Sekarang
+            </button>
+          </div>
+        )}
+
         {feedback && (
           <div
             role="status"
@@ -492,45 +593,108 @@ export function AdminDashboard({
         {activeNav === "orders" && (
           <section className="space-y-4">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <h1 className="font-display text-2xl font-bold text-ink">
-                Antrean Pesanan ({filteredOrders.length})
-              </h1>
+              <div>
+                <h1 className="font-display text-2xl font-bold text-ink">
+                  {orderFilter === "pending"
+                    ? `Pesanan Pending (${filteredOrders.length})`
+                    : orderFilter === "diproses"
+                    ? `Sedang Diproses / Dikirim (${filteredOrders.length})`
+                    : orderFilter === "riwayat"
+                    ? `Riwayat Pesanan (${filteredOrders.length})`
+                    : `Semua Pesanan (${filteredOrders.length})`}
+                </h1>
+                <p className="mt-0.5 text-xs text-muted">
+                  Pembeli yang menekan lanjut ke WhatsApp otomatis masuk ke tab
+                  Pesanan Pending. Ubah manual ke Selesai agar masuk Riwayat dan
+                  Rekap Omzet.
+                </p>
+              </div>
 
               <div className="flex flex-wrap gap-2">
-                {ORDER_TABS.map((t) => (
+                {ORDER_TABS.map((t) => {
+                  const count = orderCounts[t.id] ?? 0;
+                  const active = orderFilter === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setOrderFilter(t.id)}
+                      className={`min-h-11 inline-flex items-center gap-2 rounded-full border px-3.5 text-xs font-semibold ${
+                        active
+                          ? "border-ink bg-ink text-canvas"
+                          : "border-control bg-surface text-ink hover:bg-sand"
+                      }`}
+                    >
+                      <span>{t.label}</span>
+                      <span
+                        className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${
+                          active
+                            ? "bg-canvas text-ink"
+                            : t.id === "pending" && count > 0
+                            ? "bg-chili text-white"
+                            : "bg-sand text-ink"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {orderFilter === "riwayat" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-muted">
+                  Filter Riwayat:
+                </span>
+                {[
+                  { id: "semua", label: "Semua Riwayat" },
+                  { id: "selesai", label: "Selesai" },
+                  { id: "dibatalkan", label: "Dibatalkan" },
+                ].map((sub) => (
                   <button
-                    key={t.id}
+                    key={sub.id}
                     type="button"
-                    onClick={() => setOrderFilter(t.id)}
-                    className={`min-h-11 rounded-full border px-3.5 text-xs font-semibold ${
-                      orderFilter === t.id
-                        ? "border-ink bg-sand text-ink"
-                        : "border-control bg-surface text-muted hover:text-ink"
+                    onClick={() => setHistoryFilter(sub.id)}
+                    className={`min-h-10 rounded-md border px-3 text-xs font-semibold ${
+                      historyFilter === sub.id
+                        ? "border-forest bg-forest text-white"
+                        : "border-control bg-surface text-ink hover:bg-sand"
                     }`}
                   >
-                    {t.label}
+                    {sub.label}
                   </button>
                 ))}
               </div>
-            </div>
+            )}
 
             {filteredOrders.length === 0 ? (
               <div className="rounded-2xl border border-subtle bg-surface p-8 text-center">
                 <p className="font-semibold text-ink">
-                  Belum ada pesanan di antrean ini.
+                  {orderFilter === "pending"
+                    ? "Belum ada pesanan pending saat ini."
+                    : orderFilter === "diproses"
+                    ? "Belum ada pesanan yang sedang diproses atau dikirim."
+                    : orderFilter === "riwayat"
+                    ? "Belum ada riwayat pesanan selesai atau dibatalkan."
+                    : "Belum ada pesanan tercatat."}
                 </p>
                 <p className="mt-1 text-sm text-muted">
-                  Pesanan baru dari halaman checkout akan muncul otomatis di
-                  sini untuk dikonfirmasi ongkir dan pembayarannya.
+                  {orderFilter === "pending"
+                    ? "Setiap kali pembeli menekan konfirmasi lanjut ke WhatsApp, pesanan langsung muncul di sini."
+                    : orderFilter === "riwayat"
+                    ? "Pesanan yang kamu tandai Selesai atau Dibatalkan akan tersimpan otomatis di tab Riwayat."
+                    : "Cek tab lain atau tunggu pesanan baru masuk dari halaman katalog."}
                 </p>
               </div>
             ) : (
               <div className="overflow-x-auto rounded-2xl border border-subtle bg-surface">
-                <table className="w-full min-w-[760px] text-left text-sm">
+                <table className="w-full min-w-[820px] text-left text-sm">
                   <thead className="border-b border-subtle bg-sand text-xs font-semibold text-ink">
                     <tr>
                       <th className="px-4 py-3.5">Kode &amp; Tanggal</th>
-                      <th className="px-4 py-3.5">Pembeli &amp; Kurir</th>
+                      <th className="px-4 py-3.5">Pembeli &amp; Pengantaran</th>
                       <th className="px-4 py-3.5">Rincian Item</th>
                       <th className="px-4 py-3.5">Total + Ongkir</th>
                       <th className="px-4 py-3.5">Status</th>
@@ -543,6 +707,12 @@ export function AdminDashboard({
                         shortLabel: order.status,
                         tone: "amber",
                       };
+                      const isPending = order.status === "menunggu_konfirmasi";
+                      const isProcessing = PROCESSING_STATUSES.includes(
+                        order.status
+                      );
+                      const busy = quickUpdatingId === order.id;
+
                       return (
                         <tr key={order.id} className="hover:bg-canvas">
                           <td className="px-4 py-3.5 align-top">
@@ -550,8 +720,12 @@ export function AdminDashboard({
                               {order.order_code}
                             </p>
                             <p className="text-xs text-muted tabular-nums">
-                              {new Date(order.created_at).toLocaleDateString(
-                                "id-ID"
+                              {new Date(order.created_at).toLocaleString(
+                                "id-ID",
+                                {
+                                  dateStyle: "medium",
+                                  timeStyle: "short",
+                                }
                               )}
                             </p>
                           </td>
@@ -560,7 +734,10 @@ export function AdminDashboard({
                               {order.customer_name}
                             </p>
                             <p className="text-xs text-muted">
-                              WA: {order.customer_whatsapp} | {order.courier}
+                              WA: {order.customer_whatsapp}
+                            </p>
+                            <p className="mt-0.5 text-xs font-medium text-forest">
+                              {getCourierLabel(order.courier)}
                             </p>
                           </td>
                           <td className="px-4 py-3.5 align-top">
@@ -581,7 +758,7 @@ export function AdminDashboard({
                               Ongkir: {formatRupiah(order.shipping_cost)}
                             </p>
                           </td>
-                          <td className="px-4 py-3.5 align-top">
+                          <td className="px-4 py-3.5 align-top space-y-1">
                             <span
                               className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
                                 meta.tone === "green"
@@ -593,15 +770,46 @@ export function AdminDashboard({
                             >
                               {meta.shortLabel}
                             </span>
+                            {order.payment_proof_signed_url && (
+                              <p className="text-[11px] font-medium text-forest">
+                                Bukti bayar terunggah
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-3.5 align-top text-right">
-                            <button
-                              type="button"
-                              onClick={() => openOrderDrawer(order)}
-                              className="min-h-11 rounded-md border border-control bg-canvas px-3.5 text-xs font-semibold text-ink hover:bg-sand"
-                            >
-                              Proses Order
-                            </button>
+                            <div className="flex flex-wrap justify-end gap-1.5">
+                              {isPending && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    quickUpdateOrderStatus(order, "dikirim")
+                                  }
+                                  className="min-h-11 rounded-md border border-control bg-sand px-3 text-xs font-semibold text-ink hover:border-ink disabled:opacity-50"
+                                >
+                                  {busy ? "..." : "Proses"}
+                                </button>
+                              )}
+                              {(isPending || isProcessing) && (
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    quickUpdateOrderStatus(order, "selesai")
+                                  }
+                                  className="min-h-11 rounded-md bg-forest px-3 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-50"
+                                >
+                                  {busy ? "Menyimpan..." : "Tandai Selesai"}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => openOrderDrawer(order)}
+                                className="min-h-11 rounded-md border border-control bg-canvas px-3 text-xs font-semibold text-ink hover:bg-sand"
+                              >
+                                Detail
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -848,15 +1056,20 @@ export function AdminDashboard({
               <dl className="grid gap-4 sm:grid-cols-2">
                 <div className="rounded-xl border border-subtle bg-canvas p-4">
                   <dt className="text-xs text-muted">
-                    Pesanan Lunas / Diproses (dari {summary.totalOrders} order)
+                    Pesanan Selesai (Masuk Omzet)
                   </dt>
                   <dd className="mt-1 text-2xl font-bold text-ink tabular-nums">
-                    {summary.paidOrdersCount} pesanan
+                    {summary.completedOrdersCount} pesanan
                   </dd>
+                  <p className="mt-1 text-xs text-muted tabular-nums">
+                    Pending: {summary.pendingOrdersCount} | Diproses:{" "}
+                    {summary.processingOrdersCount} | Batal:{" "}
+                    {summary.canceledOrdersCount}
+                  </p>
                 </div>
                 <div className="rounded-xl border border-subtle bg-canvas p-4">
                   <dt className="text-xs text-muted">
-                    Total Nilai Masuk (Omzet + Ongkir)
+                    Total Nilai Masuk (Pesanan Selesai)
                   </dt>
                   <dd className="mt-1 text-2xl font-bold text-ink tabular-nums">
                     {formatRupiah(summary.grossRevenue)}
@@ -1034,46 +1247,44 @@ export function AdminDashboard({
                 <h3 className="text-sm font-semibold text-ink">
                   Gambar QRIS Resmi CimoFood
                 </h3>
-                {settings?.qris_image_url ? (
-                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-subtle bg-canvas p-3">
-                    <div className="rounded-lg bg-white p-1.5 border border-subtle">
-                      <img
-                        src={settings.qris_image_url}
-                        alt="QRIS Resmi CimoFood"
-                        className="h-24 w-24 object-contain"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-40 space-y-1.5">
-                      <p className="text-xs font-medium text-ink">
-                        QRIS aktif &amp; tampil di halaman Cek Pesanan pembeli.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <a
-                          href={settings.qris_image_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-semibold text-forest underline-offset-2 hover:underline"
-                        >
-                          Lihat Penuh
-                        </a>
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-subtle bg-canvas p-3">
+                  <div className="rounded-lg bg-white p-1.5 border border-subtle">
+                    <img
+                      src={settings?.qris_image_url || DEFAULT_QRIS_IMAGE_URL}
+                      alt="QRIS Resmi TOKO ANDREAS CimoFood"
+                      width="96"
+                      height="128"
+                      className="h-28 w-24 object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-40 space-y-1.5">
+                    <p className="text-xs font-medium text-ink">
+                      {hasCustomQris
+                        ? "QRIS kustom aktif & tampil di halaman pembeli."
+                        : "QRIS Default (TOKO ANDREAS) aktif & tampil di halaman pembeli."}
+                    </p>
+                    <div className="flex flex-wrap gap-3">
+                      <a
+                        href={settings?.qris_image_url || DEFAULT_QRIS_IMAGE_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-xs font-semibold text-forest underline-offset-2 hover:underline"
+                      >
+                        Lihat Penuh
+                      </a>
+                      {hasCustomQris && (
                         <button
                           type="button"
                           onClick={handleRemoveQris}
                           disabled={uploadingQris}
                           className="text-xs font-semibold text-chili-hover underline-offset-2 hover:underline disabled:opacity-60"
                         >
-                          Hapus QRIS
+                          Kembalikan ke QRIS Default
                         </button>
-                      </div>
+                      )}
                     </div>
                   </div>
-                ) : (
-                  <p className="text-xs text-muted">
-                    Belum ada gambar QRIS. Upload gambar QRIS (JPG, PNG, WebP,
-                    maks. 2 MB) agar tampil saat pembeli membuka halaman Cek
-                    Pesanan.
-                  </p>
-                )}
+                </div>
 
                 <div className="space-y-2">
                   <label htmlFor="upload-qris-input" className="sr-only">
@@ -1095,9 +1306,7 @@ export function AdminDashboard({
                   >
                     {uploadingQris
                       ? "Mengunggah QRIS..."
-                      : settings?.qris_image_url
-                      ? "Ganti Gambar QRIS Toko"
-                      : "Upload Gambar QRIS Toko"}
+                      : "Ganti Gambar QRIS Toko"}
                   </button>
                 </div>
               </div>
@@ -1123,17 +1332,15 @@ export function AdminDashboard({
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted">Tabel DB &amp; payment_events</dt>
+                      <dt className="text-muted">Tabel Database</dt>
                       <dd
                         className={`font-semibold ${
-                          backendStatus.tablesReady &&
-                          backendStatus.paymentEventsReady
+                          backendStatus.tablesReady
                             ? "text-forest"
                             : "text-muted"
                         }`}
                       >
-                        {backendStatus.tablesReady &&
-                        backendStatus.paymentEventsReady
+                        {backendStatus.tablesReady
                           ? "Siap"
                           : "Menunggu SQL Run"}
                       </dd>
@@ -1167,19 +1374,9 @@ export function AdminDashboard({
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <dt className="text-muted">Midtrans Snap Env</dt>
-                      <dd
-                        className={`font-semibold ${
-                          backendStatus.midtransConfigured
-                            ? "text-forest"
-                            : "text-muted"
-                        }`}
-                      >
-                        {backendStatus.midtransConfigured
-                          ? backendStatus.midtransProduction
-                            ? "Live"
-                            : "Sandbox Siap"
-                          : "Belum dikonfigurasi"}
+                      <dt className="text-muted">Metode Pembayaran</dt>
+                      <dd className="font-semibold text-forest">
+                        WhatsApp &amp; QRIS TOKO ANDREAS
                       </dd>
                     </div>
                   </dl>
@@ -1247,10 +1444,12 @@ export function AdminDashboard({
 
             <div className="rounded-xl border border-subtle bg-canvas p-4 text-sm space-y-1.5">
               <p>
-                <strong>Alamat:</strong> {selectedOrder.shipping_address}
+                <strong>Pengantaran:</strong>{" "}
+                {getCourierLabel(selectedOrder.courier)}
               </p>
               <p>
-                <strong>Kurir:</strong> {selectedOrder.courier}
+                <strong>Alamat / Titik COD:</strong>{" "}
+                {selectedOrder.shipping_address}
               </p>
               {selectedOrder.notes && (
                 <p>
@@ -1266,46 +1465,24 @@ export function AdminDashboard({
 
             <div>
               <h3 className="text-sm font-semibold text-ink">
-                Status &amp; Bukti Pembayaran Pembeli
+                Bukti Pembayaran Pembeli (Opsional)
               </h3>
-              {(selectedOrder.payment_provider === "midtrans" ||
-                selectedOrder.paid_at) && (
-                <div className="mt-2 rounded-xl border border-forest bg-sand p-3 text-xs space-y-1">
-                  <p className="font-semibold text-forest">
-                    Gateway: {selectedOrder.payment_provider || "Midtrans"}
-                    {selectedOrder.paid_at ? " (Terverifikasi Lunas)" : ""}
-                  </p>
-                  {selectedOrder.payment_method && (
-                    <p className="text-ink">
-                      Metode: {selectedOrder.payment_method}
-                    </p>
-                  )}
-                  {selectedOrder.payment_reference && (
-                    <p className="text-muted tabular-nums">
-                      Referensi: {selectedOrder.payment_reference}
-                    </p>
-                  )}
-                  {selectedOrder.paid_at && (
-                    <p className="text-muted tabular-nums">
-                      Waktu Lunas:{" "}
-                      {new Date(selectedOrder.paid_at).toLocaleString("id-ID")}
-                    </p>
-                  )}
-                </div>
-              )}
               {selectedOrder.payment_proof_signed_url ? (
                 <div className="mt-2 overflow-hidden rounded-xl border border-subtle bg-canvas p-2">
                   <img
                     src={selectedOrder.payment_proof_signed_url}
                     alt={`Bukti pembayaran ${selectedOrder.order_code}`}
+                    width="480"
+                    height="360"
                     className="max-h-64 w-full rounded-lg object-contain"
                   />
                 </div>
-              ) : !selectedOrder.paid_at ? (
-                <p className="mt-1 text-sm text-muted">
-                  Pembeli belum melunasi atau mengunggah bukti transfer/QRIS.
+              ) : (
+                <p className="mt-1 text-xs text-muted">
+                  Belum ada foto bukti diunggah di web (cek bukti QRIS atau
+                  pembayaran COD langsung di chat WhatsApp).
                 </p>
-              ) : null}
+              )}
             </div>
 
             <div className="space-y-2.5 border-t border-subtle pt-4">
@@ -1371,76 +1548,113 @@ export function AdminDashboard({
               {selectedOrder.status === "menunggu_konfirmasi" && (
                 <div className="rounded-xl border border-amber-bg bg-sand p-3.5 space-y-2">
                   <p className="text-xs font-semibold text-ink">
-                    Langkah Berikutnya: Konfirmasi Stok &amp; Ongkir
+                    Aksi Cepat Pesanan Pending:
                   </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={savingOrder}
+                      onClick={() => persistOrderUpdate("dikirim")}
+                      className="min-h-10 flex-1 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas disabled:opacity-60"
+                    >
+                      Tandai Diproses / Dikirim
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingOrder}
+                      onClick={() => persistOrderUpdate("selesai")}
+                      className="min-h-10 flex-1 rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    >
+                      Tandai Selesai
+                    </button>
+                  </div>
                   <button
                     type="button"
                     disabled={savingOrder}
-                    onClick={() => persistOrderUpdate("menunggu_pembayaran")}
-                    className="min-h-10 w-full rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    onClick={() => persistOrderUpdate("dibatalkan")}
+                    className="min-h-10 w-full rounded-full border border-chili bg-canvas px-4 text-xs font-semibold text-chili-hover hover:bg-surface disabled:opacity-60"
                   >
-                    {savingOrder
-                      ? "Menyimpan..."
-                      : "Simpan Ongkir & Aktifkan Tagihan Pembeli"}
+                    Batalkan Pesanan (Tidak Jadi Beli)
                   </button>
                 </div>
               )}
 
-              {["menunggu_pembayaran", "verifikasi_bayar"].includes(
-                selectedOrder.status
-              ) && (
+              {PROCESSING_STATUSES.includes(selectedOrder.status) && (
                 <div className="rounded-xl border border-forest bg-sand p-3.5 space-y-2">
                   <p className="text-xs font-semibold text-ink">
-                    {selectedOrder.status === "verifikasi_bayar"
-                      ? "Bukti bayar sudah masuk. Konfirmasi agar langsung dikemas:"
-                      : "Sudah terima pelunasan dari pembeli?"}
+                    Pesanan sudah selesai COD atau diterima via Shopee?
                   </p>
-                  <button
-                    type="button"
-                    disabled={savingOrder}
-                    onClick={() => persistOrderUpdate("dikemas")}
-                    className="min-h-10 w-full rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                  >
-                    {savingOrder
-                      ? "Memproses..."
-                      : "Tandai Lunas -> Sedang Dikemas"}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={savingOrder}
+                      onClick={() => persistOrderUpdate("selesai")}
+                      className="min-h-10 flex-1 rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                    >
+                      Tandai Selesai (Masuk Riwayat)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingOrder}
+                      onClick={() => persistOrderUpdate("dibatalkan")}
+                      className="min-h-10 rounded-full border border-chili bg-canvas px-4 text-xs font-semibold text-chili-hover hover:bg-surface disabled:opacity-60"
+                    >
+                      Batalkan
+                    </button>
+                  </div>
                 </div>
               )}
 
-              {["dikemas", "dibayar"].includes(selectedOrder.status) && (
-                <div className="rounded-xl border border-forest bg-sand p-3.5 space-y-2">
-                  <p className="text-xs font-semibold text-ink">
-                    Paket 4 lapis siap diserahkan ke {selectedOrder.courier}?
-                  </p>
-                  <button
-                    type="button"
-                    disabled={savingOrder}
-                    onClick={() => persistOrderUpdate("dikirim")}
-                    className="min-h-10 w-full rounded-full bg-forest px-4 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
-                  >
-                    {savingOrder
-                      ? "Memproses..."
-                      : "Serahkan ke Kurir & Tandai Dalam Perjalanan"}
-                  </button>
-                </div>
-              )}
-
-              {selectedOrder.status === "dikirim" && (
+              {["selesai", "dibatalkan"].includes(selectedOrder.status) && (
                 <div className="rounded-xl border border-subtle bg-canvas p-3.5 text-xs text-muted">
-                  Status saat ini <strong>Diserahkan ke Kurir &amp; Dalam Perjalanan</strong>.
-                  Pesanan akan otomatis menjadi <strong>Selesai</strong> setelah
-                  pembeli menekan tombol <em>Pesanan Sudah Diterima</em> di
-                  halaman Cek Pesanan.
+                  Pesanan ini sudah tercatat di <strong>Riwayat</strong> (status:{" "}
+                  <strong>
+                    {ORDER_STATUS_META[selectedOrder.status]?.shortLabel}
+                  </strong>
+                  ). Kamu masih bisa mengubah detail atau status di bawah bila
+                  perlu koreksi.
                 </div>
               )}
+
+              <div>
+                <label
+                  htmlFor="edit-address"
+                  className="block text-sm font-semibold text-ink"
+                >
+                  Alamat / Titik COD (Bisa Diisi Setelah Chat WA)
+                </label>
+                <textarea
+                  id="edit-address"
+                  rows={2}
+                  value={editAddress}
+                  onChange={(e) => setEditAddress(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-control bg-canvas p-2.5 text-sm"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="edit-notes"
+                  className="block text-sm font-semibold text-ink"
+                >
+                  Catatan Pesanan
+                </label>
+                <input
+                  id="edit-notes"
+                  type="text"
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Catatan tambahan COD / pesanan Shopee"
+                  className="mt-1 min-h-11 w-full rounded-md border border-control bg-canvas px-3 text-sm"
+                />
+              </div>
 
               <div>
                 <label
                   htmlFor="edit-shipping"
                   className="block text-sm font-semibold text-ink"
                 >
-                  Ongkos Kirim Dikonfirmasi (Rp)
+                  Ongkos Kirim Shopee / Tambahan (Rp)
                 </label>
                 <input
                   id="edit-shipping"
@@ -1457,7 +1671,7 @@ export function AdminDashboard({
                   htmlFor="edit-status"
                   className="block text-sm font-semibold text-ink"
                 >
-                  Status Pesanan (Ringkas)
+                  Status Pesanan
                 </label>
                 <select
                   id="edit-status"
@@ -1484,14 +1698,14 @@ export function AdminDashboard({
                   htmlFor="edit-tracking"
                   className="block text-sm font-semibold text-ink"
                 >
-                  Nomor Resi Pengiriman
+                  Nomor Resi Shopee / Pengiriman
                 </label>
                 <input
                   id="edit-tracking"
                   type="text"
                   value={editTracking}
                   onChange={(e) => setEditTracking(e.target.value)}
-                  placeholder="Isi setelah paket dikirim ekspedisi"
+                  placeholder="Isi setelah pesanan luar kota diproses di Shopee"
                   className="mt-1 min-h-11 w-full rounded-md border border-control bg-canvas px-3 text-sm"
                 />
               </div>
@@ -1508,7 +1722,9 @@ export function AdminDashboard({
                   href={`https://wa.me/${normalizeWhatsapp(
                     selectedOrder.customer_whatsapp
                   )}?text=${encodeURIComponent(
-                    `Halo ${selectedOrder.customer_name}, update pesanan CimoFood ${selectedOrder.order_code}: total tagihan termasuk ongkir (${selectedOrder.courier}) sebesar ${formatRupiah(
+                    `Halo ${selectedOrder.customer_name}, update pesanan CimoFood ${selectedOrder.order_code} (${getCourierLabel(
+                      selectedOrder.courier
+                    )}): total ${formatRupiah(
                       Number(selectedOrder.subtotal_sell) +
                         Number(selectedOrder.packing_fee) +
                         Number(editShipping || 0)
@@ -1520,7 +1736,7 @@ export function AdminDashboard({
                   rel="noreferrer"
                   className="min-h-11 inline-flex items-center rounded-full bg-forest px-4 text-sm font-semibold text-white hover:opacity-95"
                 >
-                  Kabari Pembeli via WA
+                  Chat Pembeli via WA
                 </a>
               </div>
             </form>

@@ -181,8 +181,8 @@ export function SiteHeader() {
               )}&wa=${encodeURIComponent(primaryActive.customerWhatsapp)}`}
               className="font-semibold text-forest underline-offset-2 hover:underline"
             >
-              {primaryActive.status === "menunggu_pembayaran"
-                ? "Bayar Sekarang"
+              {primaryActive.status === "menunggu_konfirmasi"
+                ? "Lihat QRIS & Status"
                 : primaryActive.status === "dikirim"
                 ? "Konfirmasi Diterima"
                 : "Lihat Status & Detail"}

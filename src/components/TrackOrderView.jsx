@@ -1,12 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  DEFAULT_QRIS_IMAGE_URL,
   getOrderFlowStepIndex,
   ORDER_FLOW_STEPS,
   ORDER_STATUS_META,
 } from "@/lib/constants";
-import { formatRupiah, normalizeWhatsapp } from "@/lib/pricing";
+import {
+  formatRupiah,
+  getCourierLabel,
+  normalizeWhatsapp,
+} from "@/lib/pricing";
 import {
   removeRecentOrder,
   syncRecentOrderStatuses,
@@ -14,56 +19,9 @@ import {
   useRecentOrders,
 } from "@/lib/recent-orders";
 
-function ensureMidtransSnapScript(scriptUrl, clientKey) {
-  if (typeof window === "undefined") {
-    return Promise.reject(new Error("Browser tidak tersedia."));
-  }
-  if (window.snap?.pay) {
-    return Promise.resolve(window.snap);
-  }
-  return new Promise((resolve, reject) => {
-    const existing = document.getElementById("midtrans-snap-script");
-    if (existing) {
-      if (existing.getAttribute("data-loaded") === "1" && window.snap?.pay) {
-        resolve(window.snap);
-        return;
-      }
-      existing.addEventListener("load", () =>
-        window.snap?.pay
-          ? resolve(window.snap)
-          : reject(new Error("Midtrans Snap gagal dimuat."))
-      );
-      existing.addEventListener("error", () =>
-        reject(new Error("Gagal memuat skrip Midtrans Snap."))
-      );
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.id = "midtrans-snap-script";
-    script.src = scriptUrl;
-    script.setAttribute("data-client-key", clientKey);
-    script.async = true;
-    script.onload = () => {
-      script.setAttribute("data-loaded", "1");
-      if (window.snap?.pay) {
-        resolve(window.snap);
-      } else {
-        reject(new Error("Midtrans Snap tidak siap setelah skrip dimuat."));
-      }
-    };
-    script.onerror = () =>
-      reject(new Error("Gagal mengunduh skrip pembayaran Midtrans."));
-    document.body.appendChild(script);
-  });
-}
-
 export function TrackOrderView({
   initialCode = "",
   initialWa = "",
-  initialMethod = "midtrans_auto",
-  initialPaymentReturn = "",
-  midtransConfig = { enabled: false, clientKey: "", snapScriptUrl: "" },
   initialResult = null,
   initialError = "",
 }) {
@@ -74,23 +32,10 @@ export function TrackOrderView({
   const [error, setError] = useState(initialError);
   const [result, setResult] = useState(initialResult);
 
-  const [paymentTab, setPaymentTab] = useState(
-    initialResult?.order?.payment_proof_url
-      ? "manual_transfer"
-      : initialMethod === "manual_transfer"
-      ? "manual_transfer"
-      : "midtrans_auto"
-  );
-
   const [proofFile, setProofFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadMsg, setUploadMsg] = useState("");
   const [uploadErr, setUploadErr] = useState("");
-
-  const [snapLoading, setSnapLoading] = useState(false);
-  const [syncingPayment, setSyncingPayment] = useState(false);
-  const [snapMsg, setSnapMsg] = useState("");
-  const [snapErr, setSnapErr] = useState("");
 
   const [confirmingReceipt, setConfirmingReceipt] = useState(false);
   const [receiptMsg, setReceiptMsg] = useState("");
@@ -98,13 +43,12 @@ export function TrackOrderView({
 
   const proofInputRef = useRef(null);
   const syncedListRef = useRef(false);
-  const returnSyncedRef = useRef(false);
 
   useEffect(() => {
     if (initialResult?.order) {
-      upsertRecentOrder(initialResult.order, initialMethod);
+      upsertRecentOrder(initialResult.order, "whatsapp_qris");
     }
-  }, [initialResult, initialMethod]);
+  }, [initialResult]);
 
   useEffect(() => {
     if (syncedListRef.current || recentOrders.length === 0) return;
@@ -112,130 +56,10 @@ export function TrackOrderView({
     syncRecentOrderStatuses(recentOrders);
   }, [recentOrders]);
 
-  const syncPaymentStatus = useCallback(async (targetOrder) => {
-    if (!targetOrder?.order_code || !targetOrder?.customer_whatsapp) return;
-    setSyncingPayment(true);
-    setSnapErr("");
-    try {
-      const res = await fetch("/api/payments/midtrans/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderCode: targetOrder.order_code,
-          whatsapp: targetOrder.customer_whatsapp,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal memeriksa status Midtrans.");
-      }
-      if (data.order) {
-        setResult((prev) => ({ ...prev, order: data.order }));
-        upsertRecentOrder(data.order, "midtrans_auto");
-      }
-      if (data.paid) {
-        setSnapMsg(
-          "Pembayaran via Midtrans berhasil dikonfirmasi! Pesanan Anda kini berstatus Sedang Dikemas."
-        );
-      } else if (data.transactionStatus === "pending") {
-        setSnapMsg(
-          "Pembayaran tercatat menunggu pelunasan (QRIS/VA Midtrans). Setelah Anda membayar, klik Cek Status Pembayaran."
-        );
-      } else if (
-        ["expire", "cancel", "deny"].includes(data.transactionStatus)
-      ) {
-        setSnapErr(
-          `Sesi pembayaran Midtrans sebelumnya (${data.transactionStatus}). Klik Bayar Sekarang via Midtrans untuk mencoba lagi.`
-        );
-      }
-    } catch (err) {
-      setSnapErr(err.message);
-    } finally {
-      setSyncingPayment(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (
-      returnSyncedRef.current ||
-      initialPaymentReturn !== "finish" ||
-      !initialResult?.order?.payment_order_id ||
-      ["dikemas", "dikirim", "selesai", "dibatalkan"].includes(
-        initialResult.order.status
-      )
-    ) {
-      return;
-    }
-    returnSyncedRef.current = true;
-    syncPaymentStatus(initialResult.order);
-  }, [initialPaymentReturn, initialResult, syncPaymentStatus]);
-
-  async function handlePayWithMidtrans(forceNew = false) {
-    if (!order || snapLoading) return;
-    setSnapErr("");
-    setSnapMsg("");
-    setSnapLoading(true);
-    try {
-      const res = await fetch("/api/payments/midtrans/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          orderCode: order.order_code,
-          whatsapp: order.customer_whatsapp,
-          forceNew,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Gagal memulai pembayaran Midtrans.");
-      }
-
-      if (data.order) {
-        setResult((prev) => ({ ...prev, order: data.order }));
-        upsertRecentOrder(data.order, "midtrans_auto");
-      }
-
-      if (data.alreadyPaid) {
-        setSnapMsg(
-          "Pembayaran Anda sudah terkonfirmasi lunas dan masuk tahap Sedang Dikemas."
-        );
-        return;
-      }
-
-      const scriptUrl = data.snapScriptUrl || activeMidtrans?.snapScriptUrl;
-      const clientKey = data.clientKey || activeMidtrans?.clientKey;
-      const snap = await ensureMidtransSnapScript(scriptUrl, clientKey);
-
-      snap.pay(data.token, {
-        language: "id",
-        onSuccess: () => {
-          syncPaymentStatus(data.order || order);
-        },
-        onPending: () => {
-          syncPaymentStatus(data.order || order);
-        },
-        onError: () => {
-          setSnapErr(
-            "Pembayaran tidak berhasil atau dibatalkan di Midtrans. Anda dapat mencoba ulang atau memakai metode lain."
-          );
-        },
-        onClose: () => {
-          syncPaymentStatus(data.order || order);
-        },
-      });
-    } catch (err) {
-      setSnapErr(err.message);
-    } finally {
-      setSnapLoading(false);
-    }
-  }
-
   async function fetchAndSelectOrder(orderCode, orderWa) {
     setError("");
     setUploadMsg("");
     setUploadErr("");
-    setSnapMsg("");
-    setSnapErr("");
     setReceiptMsg("");
     setReceiptErr("");
     setLoading(true);
@@ -252,10 +76,7 @@ export function TrackOrderView({
       setCode(orderCode);
       setWa(orderWa);
       setResult(data);
-      upsertRecentOrder(data.order);
-      if (data.order?.payment_proof_url) {
-        setPaymentTab("manual_transfer");
-      }
+      upsertRecentOrder(data.order, "whatsapp_qris");
     } catch (err) {
       setResult(null);
       setError(err.message);
@@ -291,11 +112,11 @@ export function TrackOrderView({
         throw new Error(data.error || "Gagal mengunggah bukti pembayaran.");
       }
       setResult((prev) => ({ ...prev, order: data.order }));
-      upsertRecentOrder(data.order, "manual_transfer");
+      upsertRecentOrder(data.order, "whatsapp_qris");
       setProofFile(null);
       if (proofInputRef.current) proofInputRef.current.value = "";
       setUploadMsg(
-        "Bukti pembayaran berhasil diunggah. Admin akan segera memverifikasi."
+        "Bukti pembayaran tersimpan. Admin akan mengecek dan memperbarui status pesanan."
       );
     } catch (err) {
       setUploadErr(err.message);
@@ -325,9 +146,9 @@ export function TrackOrderView({
         );
       }
       setResult((prev) => ({ ...prev, order: data.order }));
-      upsertRecentOrder(data.order);
+      upsertRecentOrder(data.order, "whatsapp_qris");
       setReceiptMsg(
-        "Terima kasih! Pesanan resmi ditandai Selesai diterima dengan baik."
+        "Terima kasih! Pesanan ditandai Selesai diterima dengan baik."
       );
     } catch (err) {
       setReceiptErr(err.message);
@@ -338,7 +159,7 @@ export function TrackOrderView({
 
   const order = result?.order;
   const paymentInfo = result?.paymentInfo;
-  const activeMidtrans = result?.midtransConfig || midtransConfig;
+  const qrisUrl = paymentInfo?.qris_image_url || DEFAULT_QRIS_IMAGE_URL;
   const statusMeta = order
     ? ORDER_STATUS_META[order.status] || {
         label: order.status,
@@ -348,37 +169,37 @@ export function TrackOrderView({
     : null;
 
   const currentStepIdx = order ? getOrderFlowStepIndex(order.status) : -1;
-  const isPayableStage =
-    order && ["menunggu_pembayaran", "verifikasi_bayar"].includes(order.status);
+  const isInProgress =
+    order && !["selesai", "dibatalkan"].includes(order.status);
+  const canConfirmReceipt =
+    order && ["dikirim", "dibayar", "dikemas"].includes(order.status);
+  const isOutOfTown = order?.courier === "Luar Kota via Shopee";
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 space-y-8">
       <div>
         <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">
-          Pesanan Saya &amp; Pembayaran
+          Cek Pesanan &amp; Pembayaran QRIS
         </h1>
         <p className="mt-2 text-sm text-muted sm:text-base">
-          Pantau progres pesanan CimoFood secara langsung, selesaikan
-          pembayaran setelah ongkir dikonfirmasi, atau konfirmasi penerimaan
-          paket di halaman ini.
+          Pantau status pesanan CimoFood kamu, scan QRIS resmi TOKO ANDREAS
+          setelah dikonfirmasi di WhatsApp, atau cek resi kiriman luar kota.
         </p>
       </div>
 
       {recentOrders.length > 0 && (
         <section className="rounded-2xl border border-subtle bg-surface p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-sm font-bold text-ink">
-                Pesanan Anda di Perangkat Ini ({recentOrders.length})
-              </h2>
-              <p className="text-xs text-muted">
-                Klik kode pesanan untuk langsung membuka rincian &amp; tombol
-                pembayarannya.
-              </p>
-            </div>
+          <div>
+            <h2 className="text-sm font-bold text-ink">
+              Pesanan Kamu di Perangkat Ini ({recentOrders.length})
+            </h2>
+            <p className="text-xs text-muted">
+              Klik kode pesanan untuk membuka rincian status dan QRIS
+              pembayarannya.
+            </p>
           </div>
 
-          <div className="grid gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             {recentOrders.map((item) => {
               const meta = ORDER_STATUS_META[item.status] || {
                 shortLabel: item.status,
@@ -390,7 +211,7 @@ export function TrackOrderView({
               return (
                 <div
                   key={item.orderCode}
-                  className={`flex items-center justify-between gap-3 rounded-xl border p-3.5 transition-colors ${
+                  className={`flex min-w-0 w-full items-center justify-between gap-2 rounded-xl border p-3.5 transition-colors ${
                     isSelected
                       ? "border-forest bg-sand ring-1 ring-forest"
                       : "border-subtle bg-canvas"
@@ -419,8 +240,8 @@ export function TrackOrderView({
                         {meta.shortLabel}
                       </span>
                     </div>
-                    <p className="mt-1 truncate text-xs text-muted tabular-nums">
-                      {item.courier || "Kurir dipilih"} |{" "}
+                    <p className="mt-1 break-words text-xs leading-snug text-muted tabular-nums">
+                      {getCourierLabel(item.courier)} |{" "}
                       {formatRupiah(item.totalAmount)}
                     </p>
                   </button>
@@ -429,7 +250,7 @@ export function TrackOrderView({
                     type="button"
                     onClick={() => removeRecentOrder(item.orderCode)}
                     aria-label={`Hapus ${item.orderCode} dari daftar`}
-                    className="min-h-9 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover"
+                    className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover"
                   >
                     Hapus
                   </button>
@@ -457,7 +278,7 @@ export function TrackOrderView({
             required
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="Contoh: CF-261116-A1B2"
+            placeholder="Contoh: CF-261208-A1B2"
             className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm uppercase text-ink placeholder:text-muted"
           />
         </div>
@@ -501,9 +322,48 @@ export function TrackOrderView({
       )}
 
       {!order && !loading && !error && (
-        <div className="rounded-2xl border border-subtle bg-sand p-6 text-sm text-muted">
-          Belum ada pesanan yang ditampilkan. Pilih salah satu pesanan Anda di
-          atas atau isi kode pesanan dan nomor WhatsApp pada formulir pencarian.
+        <div className="rounded-2xl border border-subtle bg-sand p-6 space-y-5">
+          <div className="space-y-1.5">
+            <h2 className="font-display text-xl font-bold text-ink">
+              Info Pembayaran Resmi CimoFood
+            </h2>
+            <p className="text-sm text-muted">
+              Pilih kode pesanan di atas atau masukkan Kode Pesanan dan Nomor
+              WhatsApp untuk mengecek status. Pembayaran non-tunai menggunakan
+              QRIS resmi TOKO ANDREAS berikut setelah stok dikonfirmasi admin
+              lewat WhatsApp.
+            </p>
+          </div>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+            <div className="inline-block w-fit rounded-xl border border-subtle bg-white p-2.5">
+              <img
+                src={DEFAULT_QRIS_IMAGE_URL}
+                alt="QRIS Resmi TOKO ANDREAS CimoFood"
+                width="220"
+                height="295"
+                className="h-auto w-48 max-w-full rounded object-contain"
+              />
+            </div>
+            <div className="space-y-2 text-xs leading-relaxed text-muted">
+              <p className="font-semibold text-ink">
+                QRIS TOKO ANDREAS (NMID: ID1026492784321)
+              </p>
+              <p>
+                Area dekat Purwokerto &amp; sekitarnya bisa COD (tunai atau
+                QRIS saat terima barang). Pesanan luar kota / luar provinsi
+                dibayar dulu via QRIS lalu tim kami belikan dan kirimkan lewat
+                Shopee.
+              </p>
+              <a
+                href={DEFAULT_QRIS_IMAGE_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex min-h-10 items-center font-semibold text-forest underline-offset-2 hover:underline"
+              >
+                Buka / Unduh Gambar QRIS Penuh
+              </a>
+            </div>
+          </div>
         </div>
       )}
 
@@ -517,7 +377,8 @@ export function TrackOrderView({
                   {order.order_code}
                 </h2>
                 <p className="mt-1 text-sm text-muted">
-                  Penerima: {order.customer_name} | Kurir: {order.courier}
+                  Penerima: {order.customer_name} |{" "}
+                  {getCourierLabel(order.courier)}
                 </p>
               </div>
               <span
@@ -536,15 +397,15 @@ export function TrackOrderView({
             {order.status !== "dibatalkan" && (
               <div>
                 <p className="mb-3 text-xs font-semibold text-ink">
-                  Progres Pesanan (5 Tahap)
+                  Progres Pesanan
                 </p>
-                <ol className="grid gap-2 sm:grid-cols-5">
+                <ol className="grid gap-2 sm:grid-cols-3">
                   {ORDER_FLOW_STEPS.map((stepKey, idx) => {
                     const reached = idx <= currentStepIdx;
                     return (
                       <li
                         key={stepKey}
-                        className={`rounded-lg border px-2.5 py-2 text-xs ${
+                        className={`rounded-lg border px-3 py-2.5 text-xs ${
                           reached
                             ? "border-forest bg-sand font-semibold text-ink"
                             : "border-subtle bg-canvas text-muted"
@@ -559,21 +420,24 @@ export function TrackOrderView({
               </div>
             )}
 
-            {order.status === "dikirim" && (
+            {canConfirmReceipt && (
               <div className="rounded-2xl border border-forest bg-sand p-5 space-y-3">
                 <div>
                   <h3 className="font-display text-lg font-bold text-ink">
-                    Paket Sudah Sampai di Tangan Anda?
+                    Pesanan Sudah Diterima dengan Baik?
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-muted">
-                    Setelah mengecek kemasan dan isi pesanan dalam kondisi baik,
-                    klik tombol di bawah untuk menandai pesanan selesai
-                    diterima.
+                    Setelah menerima paket COD atau kiriman Shopee dan mengecek
+                    isinya, kamu bisa tekan tombol di bawah untuk menandai
+                    pesanan selesai.
                   </p>
                 </div>
 
                 {receiptErr && (
-                  <p role="alert" className="text-xs font-semibold text-chili-hover">
+                  <p
+                    role="alert"
+                    className="text-xs font-semibold text-chili-hover"
+                  >
                     {receiptErr}
                   </p>
                 )}
@@ -586,7 +450,7 @@ export function TrackOrderView({
                 >
                   {confirmingReceipt
                     ? "Menyimpan Konfirmasi..."
-                    : "Pesanan Sudah Diterima (Selesaikan)"}
+                    : "Pesanan Sudah Diterima (Selesai)"}
                 </button>
               </div>
             )}
@@ -600,26 +464,10 @@ export function TrackOrderView({
               </div>
             )}
 
-            {order.paid_at && (
-              <div className="rounded-xl border border-forest bg-sand p-4 text-sm space-y-1">
-                <p className="text-xs font-semibold text-forest">
-                  Pembayaran Terkonfirmasi Lunas
-                </p>
-                <p className="font-semibold text-ink">
-                  Metode: {order.payment_method || "Midtrans"}
-                  {order.payment_reference ? ` (${order.payment_reference})` : ""}
-                </p>
-                <p className="text-xs text-muted tabular-nums">
-                  Lunas pada:{" "}
-                  {new Date(order.paid_at).toLocaleString("id-ID")}
-                </p>
-              </div>
-            )}
-
             {order.tracking_number && (
               <div className="rounded-xl border border-forest bg-sand p-4">
                 <p className="text-xs font-semibold text-forest">
-                  Nomor Resi Pengiriman ({order.courier})
+                  Nomor Resi / Referensi Pengiriman ({getCourierLabel(order.courier)})
                 </p>
                 <p className="mt-1 font-display text-2xl font-bold text-ink tabular-nums">
                   {order.tracking_number}
@@ -635,8 +483,7 @@ export function TrackOrderView({
                       Foto Bukti Packing Aman 4 Lapis
                     </p>
                     <p className="text-xs text-muted">
-                      Dokumentasi kemasan bubble wrap berlapis dan penyangga
-                      kardus sebelum pengiriman.
+                      Dokumentasi kemasan sebelum pesanan diantar atau dikirim.
                     </p>
                   </div>
                   <a
@@ -651,6 +498,8 @@ export function TrackOrderView({
                 <img
                   src={order.packing_proof_signed_url}
                   alt={`Foto bukti packing pesanan ${order.order_code}`}
+                  width="640"
+                  height="480"
                   className="max-h-72 w-full rounded-lg bg-surface object-contain"
                 />
               </div>
@@ -692,17 +541,19 @@ export function TrackOrderView({
                   </dd>
                 </div>
                 <div className="flex justify-between">
-                  <dt className="text-muted">Ongkos Kirim</dt>
+                  <dt className="text-muted">
+                    {isOutOfTown ? "Ongkir Shopee" : "Biaya Antar"}
+                  </dt>
                   <dd className="font-medium text-ink tabular-nums">
                     {order.shipping_cost > 0
                       ? formatRupiah(order.shipping_cost)
-                      : order.status === "menunggu_konfirmasi"
-                      ? "Menunggu input admin"
+                      : isOutOfTown
+                      ? "Info via WA"
                       : formatRupiah(0)}
                   </dd>
                 </div>
                 <div className="flex justify-between border-t border-subtle pt-2.5 text-base">
-                  <dt className="font-bold text-ink">Total Pembayaran</dt>
+                  <dt className="font-bold text-ink">Total Tagihan</dt>
                   <dd className="font-bold text-ink tabular-nums">
                     {formatRupiah(order.total_amount)}
                   </dd>
@@ -711,322 +562,147 @@ export function TrackOrderView({
             </div>
           </section>
 
-          {order.status === "menunggu_konfirmasi" && (
-            <section className="rounded-2xl border border-amber-bg bg-surface p-6 space-y-3">
-              <h3 className="font-display text-xl font-bold text-ink">
-                Pembayaran Dibuka Setelah Admin Input Ongkir
-              </h3>
-              <p className="text-sm leading-relaxed text-muted">
-                Saat ini admin sedang mengecek stok varian yang Anda pesan serta
-                tarif riil {order.courier}. Setelah ongkos kirim masuk, menu{" "}
-                <strong>Bayar Otomatis (Midtrans QRIS / VA / E-Wallet)</strong>{" "}
-                dan <strong>QRIS / Transfer Bank</strong> akan terbuka otomatis
-                di bagian ini.
-              </p>
-              {paymentInfo?.admin_whatsapp && (
-                <a
-                  href={`https://wa.me/${normalizeWhatsapp(
-                    paymentInfo.admin_whatsapp
-                  )}?text=${encodeURIComponent(
-                    `Halo Admin CimoFood, mohon info stok dan ongkir untuk kode pesanan ${order.order_code}.`
-                  )}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-11 items-center rounded-full bg-forest px-5 text-sm font-semibold text-white hover:opacity-95"
-                >
-                  Tanya Progres Ongkir via WhatsApp
-                </a>
-              )}
-            </section>
-          )}
-
-          {isPayableStage && (
+          {isInProgress && (
             <section className="rounded-2xl border border-subtle bg-surface p-6 space-y-5">
               <div className="space-y-1">
                 <h3 className="font-display text-xl font-bold text-ink">
-                  Pilih Cara Pembayaran ({formatRupiah(order.total_amount)})
+                  Konfirmasi WhatsApp &amp; Pembayaran QRIS
                 </h3>
-                <p className="text-xs text-muted">
-                  Ongkos kirim sudah dikonfirmasi. Selesaikan pembayaran sesuai
-                  metode yang paling nyaman untuk Anda.
+                <p className="text-xs leading-relaxed text-muted">
+                  {isOutOfTown
+                    ? "Untuk luar kota / luar provinsi, pastikan stok dan ongkir Shopee di WhatsApp dulu, lalu bayar via QRIS TOKO ANDREAS sebelum tim membelikan lewat Shopee."
+                    : "Untuk area Purwokerto & sekitarnya, pastikan stok dan titik COD di WhatsApp. Pembayaran bisa tunai saat COD atau scan QRIS TOKO ANDREAS."}
                 </p>
               </div>
 
-              {order.status === "verifikasi_bayar" && (
-                <div
-                  role="status"
-                  className="rounded-xl border border-forest bg-sand p-3.5 text-sm font-medium text-forest"
-                >
-                  Bukti transfer/QRIS Anda sedang dicek oleh admin. Jika perlu
-                  mengganti foto bukti, unggah kembali pada tab Manual.
-                </div>
-              )}
-
-              <div
-                role="tablist"
-                aria-label="Metode pembayaran CimoFood"
-                className="flex flex-wrap gap-2"
-              >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={paymentTab === "midtrans_auto"}
-                  onClick={() => setPaymentTab("midtrans_auto")}
-                  className={`min-h-11 rounded-full border px-4 text-xs font-semibold ${
-                    paymentTab === "midtrans_auto"
-                      ? "border-forest bg-forest text-white"
-                      : "border-control bg-canvas text-ink hover:bg-sand"
-                  }`}
-                >
-                  Bayar Otomatis (Midtrans QRIS / VA / E-Wallet)
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={paymentTab === "manual_transfer"}
-                  onClick={() => setPaymentTab("manual_transfer")}
-                  className={`min-h-11 rounded-full border px-4 text-xs font-semibold ${
-                    paymentTab === "manual_transfer"
-                      ? "border-ink bg-sand text-ink"
-                      : "border-control bg-canvas text-ink hover:bg-sand"
-                  }`}
-                >
-                  Transfer Bank / QRIS Toko (Manual)
-                </button>
-              </div>
-
-              {paymentTab === "midtrans_auto" ? (
-                <div className="rounded-xl border border-subtle bg-sand p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-3">
-                    <div>
-                      <p className="text-sm font-bold text-ink">
-                        Total Tagihan Otomatis
-                      </p>
-                      <p className="text-xs text-muted">
-                        Termasuk subtotal produk, packing 4 lapis, dan ongkos
-                        kirim (tanpa biaya admin tambahan).
-                      </p>
-                    </div>
-                    <span className="font-display text-2xl font-bold text-ink tabular-nums">
-                      {formatRupiah(order.total_amount)}
-                    </span>
+              <div className="rounded-xl border border-subtle bg-sand p-4 space-y-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  <div className="inline-block w-fit rounded-xl border border-subtle bg-white p-2.5 shadow-sm">
+                    <img
+                      src={qrisUrl}
+                      alt="QRIS Resmi TOKO ANDREAS CimoFood"
+                      width="220"
+                      height="295"
+                      className="h-auto w-52 max-w-full rounded object-contain"
+                    />
                   </div>
-
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="rounded-md border border-subtle bg-surface px-2.5 py-1 font-medium text-ink">
-                      QRIS Instan
-                    </span>
-                    <span className="rounded-md border border-subtle bg-surface px-2.5 py-1 font-medium text-ink">
-                      VA BCA / BNI / BRI / Mandiri
-                    </span>
-                    <span className="rounded-md border border-subtle bg-surface px-2.5 py-1 font-medium text-ink">
-                      GoPay / OVO / Dana / ShopeePay
-                    </span>
-                  </div>
-
-                  {snapMsg && (
-                    <div
-                      role="status"
-                      className="rounded-lg border border-forest bg-surface p-3.5 text-xs font-medium text-forest"
-                    >
-                      {snapMsg}
-                    </div>
-                  )}
-                  {snapErr && (
-                    <div
-                      role="alert"
-                      className="rounded-lg border border-chili bg-surface p-3.5 text-xs font-medium text-chili-hover"
-                    >
-                      {snapErr}
-                    </div>
-                  )}
-
-                  {activeMidtrans?.enabled ? (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => handlePayWithMidtrans(false)}
-                          disabled={snapLoading}
-                          className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
-                        >
-                          {snapLoading
-                            ? "Membuka Midtrans..."
-                            : "Bayar Sekarang via Midtrans"}
-                        </button>
-
-                        {order.payment_order_id && (
-                          <button
-                            type="button"
-                            onClick={() => syncPaymentStatus(order)}
-                            disabled={syncingPayment}
-                            className="min-h-11 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:border-ink disabled:opacity-60"
-                          >
-                            {syncingPayment
-                              ? "Mengecek Status..."
-                              : "Cek Status Pembayaran"}
-                          </button>
-                        )}
-                      </div>
-
-                      {order.payment_redirect_url && (
-                        <div className="flex flex-wrap items-center gap-4 text-xs">
-                          <a
-                            href={order.payment_redirect_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-semibold text-forest underline-offset-2 hover:underline"
-                          >
-                            Popup tidak muncul? Buka Halaman Bayar Midtrans
-                          </a>
-                          <button
-                            type="button"
-                            onClick={() => handlePayWithMidtrans(true)}
-                            disabled={snapLoading}
-                            className="font-semibold text-muted underline-offset-2 hover:text-ink hover:underline"
-                          >
-                            Ganti Metode / Buat Sesi Baru
-                          </button>
-                        </div>
-                      )}
-
-                      <p className="text-xs leading-relaxed text-muted">
-                        Setelah menyelesaikan QRIS / Virtual Account di popup
-                        Midtrans, status pesanan otomatis berpindah ke{" "}
-                        <strong>Sedang Dikemas</strong>.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-3">
-                      <div className="rounded-lg border border-subtle bg-surface p-3.5 text-xs leading-relaxed text-muted">
-                        Pembayaran otomatis Midtrans belum diaktifkan di server.
-                        Gunakan transfer bank / QRIS manual toko di sebelah.
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setPaymentTab("manual_transfer")}
-                        className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover"
-                      >
-                        Bayar via QRIS / Transfer Bank Sekarang
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-subtle bg-sand p-4 text-sm space-y-3">
+                  <div className="flex-1 space-y-3 text-sm">
                     <div>
                       <p className="font-semibold text-ink">
-                        Tujuan Pembayaran Resmi CimoFood:
+                        Tujuan Pembayaran Resmi:
                       </p>
-                      <p className="mt-1 whitespace-pre-line text-muted">
+                      <p className="mt-1 whitespace-pre-line text-xs leading-relaxed text-muted">
                         {paymentInfo?.bank_info ||
-                          "Hubungi admin via WhatsApp untuk informasi rekening atau QRIS."}
+                          "QRIS Resmi TOKO ANDREAS (NMID: ID1026492784321)"}
                       </p>
                     </div>
 
-                    {paymentInfo?.qris_image_url && (
-                      <div className="border-t border-subtle pt-3 space-y-2">
-                        <p className="text-xs font-semibold text-ink">
-                          Scan QRIS Resmi CimoFood
-                        </p>
-                        <div className="inline-block rounded-xl border border-subtle bg-white p-3 shadow-sm">
-                          <img
-                            src={paymentInfo.qris_image_url}
-                            alt="QRIS Resmi CimoFood"
-                            className="h-52 w-52 object-contain"
-                          />
-                        </div>
-                        <div>
-                          <a
-                            href={paymentInfo.qris_image_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-xs font-semibold text-forest underline-offset-2 hover:underline"
-                          >
-                            Buka / Unduh Gambar QRIS
-                          </a>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {order.payment_proof_signed_url && (
-                    <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-semibold text-forest">
-                          Bukti Pembayaran Terunggah
-                        </p>
+                    <div className="flex flex-wrap gap-2.5">
+                      <a
+                        href={qrisUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-11 items-center rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas"
+                      >
+                        Buka / Unduh QRIS
+                      </a>
+                      {paymentInfo?.admin_whatsapp && (
                         <a
-                          href={order.payment_proof_signed_url}
+                          href={`https://wa.me/${normalizeWhatsapp(
+                            paymentInfo.admin_whatsapp
+                          )}?text=${encodeURIComponent(
+                            `Halo Admin CimoFood, saya mau konfirmasi pesanan ${order.order_code} (${order.customer_name}).`
+                          )}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs font-semibold text-forest underline-offset-2 hover:underline"
+                          className="inline-flex min-h-11 items-center rounded-full bg-forest px-5 text-xs font-semibold text-white hover:opacity-95"
                         >
-                          Lihat Gambar
+                          Chat Admin via WhatsApp
                         </a>
-                      </div>
-                      <img
-                        src={order.payment_proof_signed_url}
-                        alt={`Bukti pembayaran ${order.order_code}`}
-                        className="max-h-52 w-full rounded-lg bg-surface object-contain"
-                      />
+                      )}
                     </div>
-                  )}
+                  </div>
+                </div>
+              </div>
 
-                  {uploadMsg && (
-                    <div
-                      role="status"
-                      className="rounded-lg border border-forest bg-sand p-3.5 text-sm font-medium text-forest"
+              {order.payment_proof_signed_url && (
+                <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-forest">
+                      Bukti Pembayaran Terunggah
+                    </p>
+                    <a
+                      href={order.payment_proof_signed_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold text-forest underline-offset-2 hover:underline"
                     >
-                      {uploadMsg}
-                    </div>
-                  )}
-                  {uploadErr && (
-                    <div
-                      role="alert"
-                      className="rounded-lg border border-chili bg-canvas p-3.5 text-sm font-medium text-chili-hover"
-                    >
-                      {uploadErr}
-                    </div>
-                  )}
-
-                  <form onSubmit={handleUploadProof} className="space-y-3">
-                    <div>
-                      <label
-                        htmlFor="payment-proof-input"
-                        className="block text-sm font-semibold text-ink"
-                      >
-                        Foto / Screenshot Bukti Pembayaran (JPG, PNG, WebP,
-                        maks. 2 MB)
-                      </label>
-                      <input
-                        ref={proofInputRef}
-                        id="payment-proof-input"
-                        type="file"
-                        accept="image/jpeg,image/png,image/webp"
-                        required
-                        onChange={(e) =>
-                          setProofFile(e.target.files?.[0] || null)
-                        }
-                        className="mt-1.5 block w-full rounded-md border border-control bg-canvas p-2.5 text-sm text-ink"
-                      />
-                    </div>
-
-                    <button
-                      type="submit"
-                      disabled={uploading || !proofFile}
-                      className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
-                    >
-                      {uploading
-                        ? "Mengunggah Bukti..."
-                        : order.payment_proof_url
-                        ? "Ganti Bukti Pembayaran"
-                        : "Kirim Bukti Pembayaran"}
-                    </button>
-                  </form>
+                      Lihat Gambar
+                    </a>
+                  </div>
+                  <img
+                    src={order.payment_proof_signed_url}
+                    alt={`Bukti pembayaran ${order.order_code}`}
+                    width="480"
+                    height="360"
+                    className="max-h-52 w-full rounded-lg bg-surface object-contain"
+                  />
                 </div>
               )}
+
+              {uploadMsg && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-forest bg-sand p-3.5 text-sm font-medium text-forest"
+                >
+                  {uploadMsg}
+                </div>
+              )}
+              {uploadErr && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-chili bg-canvas p-3.5 text-sm font-medium text-chili-hover"
+                >
+                  {uploadErr}
+                </div>
+              )}
+
+              <form onSubmit={handleUploadProof} className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="payment-proof-input"
+                    className="block text-sm font-semibold text-ink"
+                  >
+                    Unggah Bukti Bayar QRIS (Opsional, bisa juga kirim di WA)
+                  </label>
+                  <p className="mt-0.5 text-xs text-muted">
+                    Format JPG, PNG, atau WebP maksimal 2 MB.
+                  </p>
+                  <input
+                    ref={proofInputRef}
+                    id="payment-proof-input"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    required
+                    onChange={(e) =>
+                      setProofFile(e.target.files?.[0] || null)
+                    }
+                    className="mt-1.5 block w-full rounded-md border border-control bg-canvas p-2.5 text-sm text-ink"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={uploading || !proofFile}
+                  className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+                >
+                  {uploading
+                    ? "Mengunggah Bukti..."
+                    : order.payment_proof_url
+                    ? "Ganti Bukti Pembayaran"
+                    : "Kirim Bukti Pembayaran"}
+                </button>
+              </form>
             </section>
           )}
         </div>

@@ -1,3 +1,5 @@
+import { COURIERS, ORDER_STATUS_META } from "./constants";
+
 export function formatRupiah(amount) {
   const num = Number(amount || 0);
   return new Intl.NumberFormat("id-ID", {
@@ -24,6 +26,11 @@ export function generateOrderCode() {
   return `CF-${y}${m}${d}-${rand}`;
 }
 
+export function getCourierLabel(courierId) {
+  const found = COURIERS.find((c) => c.id === courierId);
+  return found ? found.label : courierId || "COD Area Dekat (Purwokerto & Sekitarnya)";
+}
+
 export function buildOrderConfirmationText(order) {
   const itemLines = (order.items || [])
     .map(
@@ -34,22 +41,34 @@ export function buildOrderConfirmationText(order) {
     )
     .join("\n");
 
+  const courierLabel = getCourierLabel(order.courier);
+  const isOutOfTown = order.courier === "Luar Kota via Shopee";
+  const totalEstimate =
+    Number(order.subtotal_sell || 0) +
+    Number(order.packing_fee || 0) +
+    Number(order.shipping_cost || 0);
+
   const lines = [
-    `Halo Admin CimoFood, saya mau konfirmasi stok dan ongkir pesanan:`,
-    `Kode Order: ${order.order_code}`,
+    "Halo Admin CimoFood, apakah produk ini masih ada?",
+    "",
+    `Kode Pesanan: ${order.order_code}`,
     `Nama: ${order.customer_name}`,
-    `WhatsApp: ${order.customer_whatsapp}`,
-    `Alamat: ${order.shipping_address}`,
-    `Kurir Pilihan: ${order.courier}`,
+    `No. WhatsApp: ${order.customer_whatsapp}`,
+    `Pengantaran: ${courierLabel}`,
     "",
     "Rincian Produk:",
     itemLines,
     "",
     `Subtotal Produk: ${formatRupiah(order.subtotal_sell)}`,
     `Biaya Packing Aman: ${formatRupiah(order.packing_fee)}`,
+    isOutOfTown
+      ? `Estimasi Total (belum ongkir Shopee): ${formatRupiah(totalEstimate)}`
+      : `Total Estimasi: ${formatRupiah(totalEstimate)}`,
     order.notes ? `Catatan: ${order.notes}` : null,
     "",
-    "Mohon info ketersediaan stok dan total ongkirnya ya, terima kasih.",
+    isOutOfTown
+      ? "Mohon info ketersediaan stok, ongkir Shopee, dan konfirmasi pembayaran via QRIS ya, terima kasih."
+      : "Mohon info ketersediaan stok dan jadwal COD-nya ya, terima kasih.",
   ].filter((line) => line !== null);
 
   return lines.join("\n");
@@ -63,10 +82,26 @@ export function buildWhatsAppOrderUrl(order, adminWhatsapp) {
 }
 
 export function calculateSalesSummary(orders) {
-  const valid = (orders || []).filter((o) => o.status !== "dibatalkan");
-  const completed = valid.filter((o) =>
-    ["dibayar", "dikemas", "dikirim", "selesai"].includes(o.status)
-  );
+  const all = orders || [];
+  const valid = all.filter((o) => o.status !== "dibatalkan");
+  const pendingOrdersCount = all.filter(
+    (o) => o.status === "menunggu_konfirmasi"
+  ).length;
+  const processingOrdersCount = all.filter((o) =>
+    [
+      "menunggu_pembayaran",
+      "verifikasi_bayar",
+      "dibayar",
+      "dikemas",
+      "dikirim",
+    ].includes(o.status)
+  ).length;
+  const canceledOrdersCount = all.filter(
+    (o) => o.status === "dibatalkan"
+  ).length;
+
+  // Omzet dan ujrah hanya dihitung dari pesanan yang sudah ditandai selesai.
+  const completed = valid.filter((o) => o.status === "selesai");
 
   let grossRevenue = 0;
   let totalBaseDueToCimoring = 0;
@@ -82,14 +117,18 @@ export function calculateSalesSummary(orders) {
     (sum, o) => sum + Number(o.shipping_cost || 0),
     0
   );
-  // Ujrah bersih = harga jual produk dikurangi setoran harga dasar ke Cimoring
   const totalUjrahGross = completed.reduce(
-    (sum, o) => sum + Math.max(0, Number(o.subtotal_sell || 0) - Number(o.subtotal_base || 0)),
+    (sum, o) =>
+      sum + Math.max(0, Number(o.subtotal_sell || 0) - Number(o.subtotal_base || 0)),
     0
   );
 
   return {
     totalOrders: valid.length,
+    pendingOrdersCount,
+    processingOrdersCount,
+    completedOrdersCount: completed.length,
+    canceledOrdersCount,
     paidOrdersCount: completed.length,
     grossRevenue,
     totalBaseDueToCimoring,
@@ -105,7 +144,7 @@ export function ordersToCsv(orders) {
     "Tanggal",
     "Nama Pembeli",
     "WhatsApp",
-    "Kurir",
+    "Pengantaran",
     "Status",
     "Subtotal Jual",
     "Harga Dasar Cimoring",
@@ -124,13 +163,14 @@ export function ordersToCsv(orders) {
 
   const rows = (orders || []).map((o) => {
     const ujrah = Number(o.subtotal_sell || 0) - Number(o.subtotal_base || 0);
+    const statusLabel = ORDER_STATUS_META[o.status]?.shortLabel || o.status;
     return [
       o.order_code,
       o.created_at,
       o.customer_name,
       o.customer_whatsapp,
-      o.courier,
-      o.status,
+      getCourierLabel(o.courier),
+      statusLabel,
       o.subtotal_sell,
       o.subtotal_base,
       ujrah,

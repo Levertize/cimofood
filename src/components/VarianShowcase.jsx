@@ -5,6 +5,7 @@ import Link from "next/link";
 import { formatRupiah } from "@/lib/pricing";
 import { useCart } from "./CartProvider";
 import { ScrollTrack } from "./ScrollTrack";
+import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
 import {
   Crumb,
   FlavorMini,
@@ -26,13 +27,14 @@ function pad(n) {
   return String(n).padStart(2, "0");
 }
 
-export function VarianShowcase({ products, onScrollToY }) {
+export function VarianShowcase({ products, packingFee = 2000, onScrollToY }) {
   const items = products.filter((p) => p.category === "varian");
   const count = Math.max(1, items.length);
   const { addItem } = useCart();
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [sizeByProduct, setSizeByProduct] = useState({});
+  const [quickBuyItems, setQuickBuyItems] = useState(null);
   const lastIdxRef = useRef(0);
 
   const handleMilestone = useCallback(
@@ -83,7 +85,6 @@ export function VarianShowcase({ products, onScrollToY }) {
     variants.find((v) => v.id === sizeByProduct[activeProduct.id]) ||
     variants.find((v) => v.is_available) ||
     variants[0];
-  const activeLabel = flavorLabel(activeProduct.name);
 
   return (
     <ScrollTrack
@@ -285,23 +286,38 @@ export function VarianShowcase({ products, onScrollToY }) {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/katalog?kategori=varian&cari=${encodeURIComponent(
-                        activeLabel.toLowerCase()
-                      )}`}
-                      className="min-h-11 inline-flex items-center rounded-full border border-control bg-surface px-4 text-sm font-semibold text-ink hover:bg-sand"
+                    <button
+                      type="button"
+                      disabled={!activeVariant.is_available}
+                      onClick={() =>
+                        setQuickBuyItems([
+                          {
+                            variantId: activeVariant.id,
+                            productId: activeProduct.id,
+                            productName: activeProduct.name,
+                            imageUrl:
+                              activeProduct.image_url ||
+                              "/placeholders/product-placeholder.svg",
+                            sizeLabel: activeVariant.size_label,
+                            weightGrams: activeVariant.weight_grams,
+                            sellPrice: activeVariant.sell_price,
+                            quantity: 1,
+                          },
+                        ])
+                      }
+                      className="min-h-11 rounded-full bg-chili px-5 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:bg-sand disabled:text-muted"
                     >
-                      Lihat di Katalog
-                    </Link>
+                      {activeVariant.is_available
+                        ? "Beli Produk"
+                        : "Belum Tersedia"}
+                    </button>
                     <button
                       type="button"
                       disabled={!activeVariant.is_available}
                       onClick={() => addItem(activeProduct, activeVariant, 1)}
-                      className="min-h-11 rounded-full bg-chili px-5 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:bg-sand disabled:text-muted"
+                      className="min-h-11 rounded-full border border-control bg-surface px-4 py-2.5 text-sm font-semibold text-ink hover:bg-sand disabled:opacity-50"
                     >
-                      {activeVariant.is_available
-                        ? "Tambah ke Keranjang"
-                        : "Belum Tersedia"}
+                      + Keranjang
                     </button>
                   </div>
                 </div>
@@ -337,6 +353,13 @@ export function VarianShowcase({ products, onScrollToY }) {
           </div>
         </div>
       </div>
+
+      <WhatsAppOrderModal
+        open={Boolean(quickBuyItems)}
+        onClose={() => setQuickBuyItems(null)}
+        initialItems={quickBuyItems || []}
+        packingFee={packingFee}
+      />
     </ScrollTrack>
   );
 }

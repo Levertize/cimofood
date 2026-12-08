@@ -131,8 +131,8 @@ export function OrderFlowStage({ onScrollToY }) {
               Alur Pemesanan Tanpa Risiko Stok Kosong
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-muted sm:text-base">
-              Pembeli tidak perlu langsung transfer sebelum stok dan ongkir
-              ekspedisi dipastikan oleh admin.
+              Pembeli cukup tanya stok lewat WhatsApp dulu sebelum bayar. Area
+              dekat bisa COD, sementara luar kota diproses lewat Shopee.
             </p>
           </div>
 
@@ -183,7 +183,8 @@ export function OrderFlowStage({ onScrollToY }) {
               <div className="cm-redrule" />
               <p className="cm-desc">
                 Pilih rasa Cimoring dan ukuran (200 g, 250 g, 500 g, atau bal 2
-                kg), lalu isi alamat dan ekspedisi pilihan.
+                kg), lalu pilih pengantaran COD area dekat atau luar kota via
+                Shopee.
               </p>
             </div>
             <div className="cm-mock">
@@ -217,23 +218,22 @@ export function OrderFlowStage({ onScrollToY }) {
                 </div>
               </div>
               <div className="cm-scrub" style={{ "--a": 0.34 }}>
-                <div className="cm-lab">Ekspedisi</div>
+                <div className="cm-lab">Pengantaran</div>
                 <div className="cm-row">
-                  <span className="cm-chip">Anteraja</span>
+                  <span className="cm-chip">COD Dekat</span>
                   <span
                     className="cm-chip cm-chip-target"
                     style={{ "--sel-at": 0.52 }}
                   >
-                    <span>J&amp;T</span>
+                    <span>Luar Kota (Shopee)</span>
                     <span className="cm-chip-fill" aria-hidden="true">
-                      J&amp;T
+                      Luar Kota (Shopee)
                     </span>
                   </span>
-                  <span className="cm-chip">JNE</span>
                 </div>
               </div>
               <div className="cm-scrub" style={{ "--a": 0.44 }}>
-                <div className="cm-lab">Alamat pengiriman</div>
+                <div className="cm-lab">Nama &amp; Nomor WA</div>
                 <div className="cm-field">
                   <div className="cm-ln">
                     <i
@@ -256,7 +256,7 @@ export function OrderFlowStage({ onScrollToY }) {
                 </div>
               </div>
               <div className="cm-scrub" style={{ "--a": 0.52 }}>
-                <div className="cm-cta">Kirim Pesanan</div>
+                <div className="cm-cta">Beli via WhatsApp</div>
               </div>
             </div>
           </article>
@@ -275,12 +275,12 @@ export function OrderFlowStage({ onScrollToY }) {
                 Tahap 02
               </p>
               <h3 className="cm-display cm-scrub" style={{ "--a": 0.1 }}>
-                Konfirmasi Stok &amp; Ongkir via WA
+                Tanya Stok &amp; Tercatat Pending
               </h3>
               <div className="cm-redrule" />
               <p className="cm-desc cm-scrub" style={{ "--a": 0.16 }}>
-                Admin mengecek stok ke produsen dan memberi total ongkos kirim
-                lewat WhatsApp maksimal 1 jam di jam layanan.
+                Konfirmasi pesanan langsung masuk antrean Pending admin dan
+                membuka chat WhatsApp otomatis menanyakan ketersediaan produk.
               </p>
             </div>
             <div className="cm-mock">
@@ -288,11 +288,11 @@ export function OrderFlowStage({ onScrollToY }) {
                 <span className="cm-avatar">A</span>
                 <div>
                   <b>Admin CimoFood</b>
-                  <small>Balas maks. 1 jam di jam layanan</small>
+                  <small>Konfirmasi stok, COD, &amp; ongkir Shopee</small>
                 </div>
               </div>
               <div className="cm-bub out cm-scrub" style={{ "--a": 0.24 }}>
-                Halo admin, aku mau pesan. Stoknya masih ada?
+                Halo Admin CimoFood, apakah produk ini masih ada?
               </div>
               <div className="cm-bub in cm-scrub" style={{ "--a": 0.4 }}>
                 <span className="cm-ok-line">
@@ -303,7 +303,7 @@ export function OrderFlowStage({ onScrollToY }) {
                 </span>
               </div>
               <div className="cm-bub in total cm-scrub" style={{ "--a": 0.56 }}>
-                <b>Total pesanan + ongkir</b>
+                <b>Rincian total &amp; pengiriman</b>
                 <div className="cm-ln dark">
                   <i
                     style={{
@@ -322,7 +322,7 @@ export function OrderFlowStage({ onScrollToY }) {
                     }}
                   />
                 </div>
-                <span className="cm-pill">Ongkir ekspedisi sudah dihitung</span>
+                <span className="cm-pill">Siap COD atau kirim Shopee</span>
               </div>
             </div>
           </article>
@@ -341,12 +341,13 @@ export function OrderFlowStage({ onScrollToY }) {
                 Tahap 03
               </p>
               <h3 className="cm-display cm-scrub" style={{ "--a": 0.1 }}>
-                Transfer / QRIS &amp; Upload Bukti
+                Bayar QRIS atau COD Dekat
               </h3>
               <div className="cm-redrule" />
               <p className="cm-desc cm-scrub" style={{ "--a": 0.16 }}>
-                Setelah total cocok, transfer atau scan QRIS lalu unggah foto
-                bukti pembayaran di halaman Cek Pesanan.
+                Area Purwokerto &amp; sekitarnya bisa bayar COD atau scan QRIS
+                TOKO ANDREAS. Pesanan luar kota dibayar dulu sebelum dibelikan
+                lewat Shopee.
               </p>
             </div>
             <div className="cm-mock">
@@ -360,13 +361,13 @@ export function OrderFlowStage({ onScrollToY }) {
                   <i className="cm-scan" />
                 </div>
                 <div className="cm-paytxt">
-                  <b>Scan QRIS</b>
-                  <small>atau transfer bank</small>
+                  <b>QRIS TOKO ANDREAS</b>
+                  <small>atau COD area dekat</small>
                 </div>
               </div>
               <div className="cm-drop cm-scrub" style={{ "--a": 0.34 }}>
                 <div className="cm-lab" style={{ margin: 0 }}>
-                  Cek Pesanan · Upload bukti
+                  Konfirmasi WA atau Cek Pesanan
                 </div>
                 <div className="cm-file">
                   <span className="cm-fic">
@@ -385,7 +386,7 @@ export function OrderFlowStage({ onScrollToY }) {
                     </svg>
                   </span>
                   <div className="cm-fmeta">
-                    <b>bukti-pembayaran.jpg</b>
+                    <b>bukti-qris.jpg</b>
                     <div className="cm-bar">
                       <i
                         style={{
@@ -404,7 +405,7 @@ export function OrderFlowStage({ onScrollToY }) {
                   className="cm-status cm-scrub"
                   style={{ "--a": 0.72, "--b": 0.12 }}
                 >
-                  Bukti terunggah, menunggu verifikasi admin
+                  Pembayaran diterima, admin mulai proses
                 </div>
               </div>
             </div>
@@ -525,35 +526,35 @@ export function OrderFlowStage({ onScrollToY }) {
                 Tahap 05
               </p>
               <h3 className="cm-display cm-scrub" style={{ "--a": 0.1 }}>
-                Kirim Paket &amp; Pantau Resi
+                Antar COD atau Kirim via Shopee
               </h3>
               <div className="cm-redrule" />
               <p className="cm-desc cm-scrub" style={{ "--a": 0.16 }}>
-                Nomor resi Anteraja, J&amp;T, atau JNE diinput admin agar bisa
-                kamu pantau hingga paket tiba renyah.
+                Pesanan dekat diantar COD langsung, sedangkan luar kota atau
+                luar provinsi kami belikan dan kirimkan lewat Shopee dengan resi
+                yang bisa dipantau.
               </p>
             </div>
             <div className="cm-mock">
               <div className="cm-scrub" style={{ "--a": 0.12 }}>
-                <div className="cm-lab">Ekspedisi</div>
+                <div className="cm-lab">Jalur Pengantaran</div>
                 <div className="cm-row">
-                  <span className="cm-chip">Anteraja</span>
+                  <span className="cm-chip">COD Purwokerto</span>
                   <span
                     className="cm-chip cm-chip-target"
                     style={{ "--sel-at": 0.22 }}
                   >
-                    <span>J&amp;T</span>
+                    <span>Luar Kota via Shopee</span>
                     <span className="cm-chip-fill" aria-hidden="true">
-                      J&amp;T
+                      Luar Kota via Shopee
                     </span>
                   </span>
-                  <span className="cm-chip">JNE</span>
                 </div>
               </div>
               <div className="cm-scrub" style={{ "--a": 0.22 }}>
                 <div className="cm-tagrow">
-                  <div className="cm-lab">Nomor resi</div>
-                  <span className="cm-pill">Diinput admin</span>
+                  <div className="cm-lab">Status &amp; Resi Shopee</div>
+                  <span className="cm-pill">Diupdate admin</span>
                 </div>
                 <div className="cm-resi">
                   <span className="cm-mono">••••••••••••</span>

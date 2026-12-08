@@ -3,6 +3,7 @@ import path from "node:path";
 import { cookies } from "next/headers";
 import {
   COURIERS,
+  DEFAULT_QRIS_IMAGE_URL,
   INITIAL_PRODUCTS,
   INITIAL_SITE_SETTINGS,
   ORDER_STATUS_META,
@@ -198,10 +199,24 @@ export async function getAdminCatalogData() {
   return { products: enriched, isPreviewMode: false };
 }
 
+function withDefaultSettings(raw) {
+  const base = raw || structuredClone(INITIAL_SITE_SETTINGS);
+  const rawBank = String(base.bank_info || "").trim();
+  const isLegacyBankDefault =
+    !rawBank || rawBank === "Transfer Bank & QRIS Resmi CimoFood";
+
+  return {
+    ...INITIAL_SITE_SETTINGS,
+    ...base,
+    bank_info: isLegacyBankDefault ? INITIAL_SITE_SETTINGS.bank_info : rawBank,
+    qris_image_url: base.qris_image_url || DEFAULT_QRIS_IMAGE_URL,
+  };
+}
+
 export async function getSiteSettings() {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
-    return { settings: db.settings, isPreviewMode: true };
+    return { settings: withDefaultSettings(db.settings), isPreviewMode: true };
   }
 
   try {
@@ -214,13 +229,13 @@ export async function getSiteSettings() {
 
     if (error) throw new Error(error.message);
     return {
-      settings: data || structuredClone(INITIAL_SITE_SETTINGS),
+      settings: withDefaultSettings(data),
       isPreviewMode: false,
     };
   } catch (err) {
     if (isSupabaseNetworkError(err)) {
       return {
-        settings: structuredClone(INITIAL_SITE_SETTINGS),
+        settings: withDefaultSettings(null),
         isPreviewMode: true,
         supabaseOffline: true,
       };
@@ -232,7 +247,7 @@ export async function getSiteSettings() {
 export async function createOrder(input) {
   const customerName = String(input.customerName || "").trim();
   const customerWhatsapp = normalizeWhatsapp(input.customerWhatsapp);
-  const shippingAddress = String(input.shippingAddress || "").trim();
+  const rawShippingAddress = String(input.shippingAddress || "").trim();
   const courier = String(input.courier || "").trim();
   const notes = String(input.notes || "").trim();
   const referralCode = String(input.referralCode || "").trim() || null;
@@ -244,15 +259,18 @@ export async function createOrder(input) {
   if (!customerWhatsapp || customerWhatsapp.length < 9) {
     throw new Error("Nomor WhatsApp tidak valid.");
   }
-  if (!shippingAddress || shippingAddress.length < 8) {
-    throw new Error("Alamat lengkap pengiriman wajib diisi.");
-  }
   if (!COURIERS.some((c) => c.id === courier)) {
-    throw new Error("Pilih metode pengiriman yang tersedia.");
+    throw new Error("Pilih metode pengantaran yang tersedia.");
   }
   if (itemsInput.length === 0) {
-    throw new Error("Keranjang belanja masih kosong.");
+    throw new Error("Belum ada produk yang dipilih.");
   }
+
+  const shippingAddress =
+    rawShippingAddress ||
+    (courier === "Luar Kota via Shopee"
+      ? "Luar Kota / Provinsi via Shopee (alamat pengiriman dikonfirmasi di WA)"
+      : "COD Area Dekat Purwokerto & Sekitarnya (titik temu dikonfirmasi di WA)");
 
   const { products } = await getCatalogData();
   const { settings } = await getSiteSettings();
@@ -518,9 +536,9 @@ export async function confirmOrderReceipt({ orderCode, whatsapp }) {
     if (existing.status === "selesai") {
       return { order: await enrichOrderWithMedia(null, existing) };
     }
-    if (existing.status !== "dikirim") {
+    if (!["dikirim", "dibayar", "dikemas"].includes(existing.status)) {
       throw new Error(
-        "Konfirmasi penerimaan hanya tersedia setelah pesanan diserahkan ke kurir."
+        "Konfirmasi penerimaan tersedia setelah admin memproses atau mengirim pesanan."
       );
     }
     db.orders[idx].status = "selesai";
@@ -544,9 +562,9 @@ export async function confirmOrderReceipt({ orderCode, whatsapp }) {
   if (existing.status === "selesai") {
     return { order: await enrichOrderWithMedia(admin, existing) };
   }
-  if (existing.status !== "dikirim") {
+  if (!["dikirim", "dibayar", "dikemas"].includes(existing.status)) {
     throw new Error(
-      "Konfirmasi penerimaan hanya tersedia setelah pesanan diserahkan ke kurir."
+      "Konfirmasi penerimaan tersedia setelah admin memproses atau mengirim pesanan."
     );
   }
 
@@ -704,6 +722,14 @@ export async function updateAdminOrder(orderId, payload) {
     payload.tracking_number !== undefined
       ? String(payload.tracking_number || "").trim() || null
       : undefined;
+  const nextAddress =
+    payload.shipping_address !== undefined
+      ? String(payload.shipping_address || "").trim()
+      : undefined;
+  const nextNotes =
+    payload.notes !== undefined
+      ? String(payload.notes || "").trim() || null
+      : undefined;
 
   if (nextStatus && !ORDER_STATUS_META[nextStatus]) {
     throw new Error("Status pesanan tidak valid.");
@@ -731,6 +757,11 @@ export async function updateAdminOrder(orderId, payload) {
       status: nextStatus || current.status,
       tracking_number:
         nextTracking !== undefined ? nextTracking : current.tracking_number,
+      shipping_address:
+        nextAddress !== undefined && nextAddress
+          ? nextAddress
+          : current.shipping_address,
+      notes: nextNotes !== undefined ? nextNotes : current.notes,
       ...(shippingChanged && !current.paid_at
         ? {
             payment_order_id: null,
@@ -768,6 +799,10 @@ export async function updateAdminOrder(orderId, payload) {
     status: nextStatus || current.status,
     tracking_number:
       nextTracking !== undefined ? nextTracking : current.tracking_number,
+    ...(nextAddress !== undefined && nextAddress
+      ? { shipping_address: nextAddress }
+      : {}),
+    ...(nextNotes !== undefined ? { notes: nextNotes } : {}),
     updated_at: new Date().toISOString(),
   };
   if (shippingChanged && !current.paid_at) {
@@ -1002,7 +1037,7 @@ export async function updateSiteSettings(payload) {
           : db.settings.halal_number,
     };
     await writeLocalDb(db);
-    return db.settings;
+    return withDefaultSettings(db.settings);
   }
 
   const admin = createSupabaseAdminClient();
@@ -1026,7 +1061,7 @@ export async function updateSiteSettings(payload) {
     .single();
 
   if (error) throw new Error(error.message);
-  return data;
+  return withDefaultSettings(data);
 }
 
 /**
@@ -1093,7 +1128,7 @@ export async function clearStoreQrisImage() {
       updated_at: new Date().toISOString(),
     };
     await writeLocalDb(db);
-    return { settings: db.settings };
+    return { settings: withDefaultSettings(db.settings) };
   }
 
   const admin = createSupabaseAdminClient();
@@ -1119,7 +1154,7 @@ export async function clearStoreQrisImage() {
     "product-images",
     prev?.qris_image_url
   );
-  return { settings: data };
+  return { settings: withDefaultSettings(data) };
 }
 
 /**

@@ -1,89 +1,62 @@
+export const DEFAULT_QRIS_IMAGE_URL = "/images/qris-toko-andreas.jpg";
+
 export const COURIERS = [
   {
-    id: "Mandiri/Lokal",
-    label: "Pengiriman Mandiri / Lokal",
-    badge: "Area Dekat",
-    eta: "Hari ini - 1 hari",
-    description: "Diantar langsung untuk area sekitar tanpa lewat gudang sortir.",
-  },
-  {
-    id: "J&T",
-    label: "J&T Express",
-    badge: "Reguler Cepat",
-    eta: "1 - 3 hari kerja",
-    description: "Jaringan luas dengan tracking resi real-time nasional.",
-  },
-  {
-    id: "JNE",
-    label: "JNE Reguler / YES",
-    badge: "Seluruh Indonesia",
-    eta: "2 - 4 hari kerja",
-    description: "Cocok untuk pengiriman paket berat atau luar pulau.",
-  },
-  {
-    id: "Anteraja",
-    label: "Anteraja",
-    badge: "Hemat & Terjadwal",
-    eta: "2 - 4 hari kerja",
-    description: "Pilihan ekonomis dengan pickup kurir langsung.",
-  },
-];
-
-export const PAYMENT_METHODS = [
-  {
-    id: "midtrans_auto",
-    label: "Bayar Otomatis (QRIS Instan, VA Bank, E-Wallet)",
-    badge: "Rekomendasi",
+    id: "COD Area Dekat",
+    label: "COD Area Dekat (Purwokerto & Sekitarnya)",
+    badge: "Bayar di Tempat / QRIS",
+    eta: "Sesuai kesepakatan di WA",
     description:
-      "Pembayaran otomatis via Midtrans Snap setelah ongkos kirim dikonfirmasi admin. Status langsung masuk Sedang Dikemas tanpa perlu upload bukti manual.",
+      "Diantar langsung untuk area Purwokerto dan sekitarnya. Bisa bayar tunai saat barang diterima atau scan QRIS TOKO ANDREAS.",
   },
   {
-    id: "manual_transfer",
-    label: "Transfer Bank / Scan QRIS Toko (Manual)",
-    badge: "Alternatif",
+    id: "Luar Kota via Shopee",
+    label: "Luar Kota / Luar Provinsi (via Shopee)",
+    badge: "Bayar Dulu",
+    eta: "Mengikuti ekspedisi Shopee",
     description:
-      "Transfer ke rekening resmi CimoFood atau scan QRIS toko di halaman Cek Pesanan, lalu unggah foto bukti transfer untuk dicek admin.",
+      "Pembeli bayar dulu ke CimoFood lewat QRIS TOKO ANDREAS atau transfer sesuai info WA, lalu tim membelikan dan mengirimkan pesanan lewat Shopee.",
   },
 ];
 
 export const ORDER_STATUS_META = {
   menunggu_konfirmasi: {
-    label: "Menunggu Konfirmasi Stok & Ongkir",
-    shortLabel: "Cek Ongkir",
+    label: "Pending (Menunggu Konfirmasi WA)",
+    shortLabel: "Pending",
     tone: "amber",
   },
   menunggu_pembayaran: {
-    label: "Menunggu Pembayaran",
-    shortLabel: "Siap Dibayar",
+    label: "Diproses / Dikirim (Menunggu Pelunasan)",
+    shortLabel: "Diproses / Dikirim",
     tone: "amber",
   },
   verifikasi_bayar: {
-    label: "Bukti Transfer Dicek Admin",
-    shortLabel: "Cek Bukti",
+    label: "Diproses / Dikirim (Cek Bukti Bayar)",
+    shortLabel: "Diproses / Dikirim",
     tone: "amber",
   },
   dibayar: {
-    label: "Pembayaran Lunas, Siap Dikemas",
-    shortLabel: "Lunas",
+    label: "Diproses / Dikirim",
+    shortLabel: "Diproses / Dikirim",
     tone: "green",
   },
   dikemas: {
-    label: "Sedang Dikemas (SOP 4 Lapis)",
-    shortLabel: "Sedang Dikemas",
+    label: "Diproses / Dikirim (SOP 4 Lapis)",
+    shortLabel: "Diproses / Dikirim",
     tone: "green",
   },
   dikirim: {
-    label: "Diserahkan ke Kurir & Dalam Perjalanan",
-    shortLabel: "Dalam Perjalanan",
+    label: "Diproses / Dikirim (COD / Shopee)",
+    shortLabel: "Diproses / Dikirim",
     tone: "green",
   },
   selesai: {
-    label: "Selesai (Pesanan Diterima Pembeli)",
+    label: "Selesai",
     shortLabel: "Selesai",
     tone: "green",
   },
   dibatalkan: {
-    label: "Pesanan Dibatalkan",
+    label: "Dibatalkan",
     shortLabel: "Dibatalkan",
     tone: "red",
   },
@@ -91,28 +64,29 @@ export const ORDER_STATUS_META = {
 
 export const ORDER_FLOW_STEPS = [
   "menunggu_konfirmasi",
-  "menunggu_pembayaran",
-  "dikemas",
   "dikirim",
   "selesai",
 ];
 
 export const ADMIN_ORDER_STATUS_OPTIONS = [
   "menunggu_konfirmasi",
-  "menunggu_pembayaran",
-  "dikemas",
   "dikirim",
   "selesai",
   "dibatalkan",
 ];
 
-/**
- * Maps any database order status (including legacy intermediate statuses) to the 5-step visual index.
- */
+// Maps database statuses (including legacy intermediate rows) to the 3 active visual steps.
 export function getOrderFlowStepIndex(status) {
-  if (status === "verifikasi_bayar") return 1;
-  if (status === "dibayar") return 2;
-  return ORDER_FLOW_STEPS.indexOf(status);
+  if (status === "menunggu_konfirmasi") return 0;
+  if (
+    ["menunggu_pembayaran", "verifikasi_bayar", "dibayar", "dikemas", "dikirim"].includes(
+      status
+    )
+  ) {
+    return 1;
+  }
+  if (status === "selesai") return 2;
+  return -1;
 }
 
 export const PACKING_LAYERS = [
@@ -145,8 +119,9 @@ export const PACKING_LAYERS = [
 export const INITIAL_SITE_SETTINGS = {
   id: 1,
   admin_whatsapp: "",
-  bank_info: "Transfer Bank & QRIS Resmi CimoFood",
-  qris_image_url: null,
+  bank_info:
+    "QRIS Resmi TOKO ANDREAS (NMID: ID1026492784321)\nScan QRIS di bawah atau konfirmasi pembayaran langsung lewat WhatsApp Admin.",
+  qris_image_url: DEFAULT_QRIS_IMAGE_URL,
   packing_fee: 2000,
   pirt_number: "Terdaftar Dinas Kesehatan",
   halal_number: "Tersertifikasi Halal",

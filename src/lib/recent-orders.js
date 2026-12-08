@@ -65,7 +65,7 @@ export function upsertRecentOrder(order, paymentPreference) {
     courier: order.courier || previous?.courier || "",
     trackingNumber: order.tracking_number || previous?.trackingNumber || null,
     paymentPreference:
-      paymentPreference || previous?.paymentPreference || "midtrans_auto",
+      paymentPreference || previous?.paymentPreference || "whatsapp_qris",
     updatedAt: order.updated_at || new Date().toISOString(),
   };
 

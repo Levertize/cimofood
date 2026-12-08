@@ -11,6 +11,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { formatRupiah } from "@/lib/pricing";
+import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
 
 const STORAGE_KEY = "cimofood_cart_v1";
 const CART_EVENT = "cimofood-cart-change";
@@ -63,6 +64,7 @@ export function CartProvider({ children }) {
   }, [rawCart]);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [waModalItems, setWaModalItems] = useState(null);
   const drawerRef = useRef(null);
   const lastFocusedRef = useRef(null);
 
@@ -257,31 +259,51 @@ export function CartProvider({ children }) {
                     {formatRupiah(2000)}
                   </span>
                 </div>
-                <p className="text-xs text-muted">
-                  Ongkir ekspedisi dikonfirmasi admin via WhatsApp sebelum
-                  pembayaran.
+                <p className="text-xs leading-relaxed text-muted">
+                  COD untuk area Purwokerto &amp; sekitarnya, atau bayar via
+                  QRIS lalu kami belikan lewat Shopee untuk luar kota.
                 </p>
-                <div className="flex gap-2 pt-1">
+                <div className="flex flex-col gap-2 pt-1">
                   <button
                     type="button"
-                    onClick={clearCart}
-                    className="min-h-11 rounded-md border border-control bg-surface px-4 text-sm font-medium text-ink hover:bg-sand"
+                    onClick={() => {
+                      setWaModalItems(items);
+                      setDrawerOpen(false);
+                    }}
+                    className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover"
                   >
-                    Kosongkan
+                    Beli Produk via WhatsApp
                   </button>
-                  <Link
-                    href="/checkout"
-                    onClick={() => setDrawerOpen(false)}
-                    className="flex-1 min-h-11 inline-flex items-center justify-center rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover"
-                  >
-                    Lanjut ke Checkout
-                  </Link>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={clearCart}
+                      className="min-h-11 rounded-md border border-control bg-surface px-4 text-sm font-medium text-ink hover:bg-sand"
+                    >
+                      Kosongkan
+                    </button>
+                    <Link
+                      href="/checkout"
+                      onClick={() => setDrawerOpen(false)}
+                      className="flex-1 min-h-11 inline-flex items-center justify-center rounded-md border border-control bg-surface px-4 text-sm font-semibold text-ink hover:bg-sand"
+                    >
+                      Halaman Checkout
+                    </Link>
+                  </div>
                 </div>
               </div>
             )}
           </aside>
         </div>
       )}
+
+      <WhatsAppOrderModal
+        open={Boolean(waModalItems)}
+        onClose={() => setWaModalItems(null)}
+        initialItems={waModalItems || []}
+        packingFee={2000}
+        onOrderCreated={() => clearCart()}
+      />
     </CartContext.Provider>
   );
 }

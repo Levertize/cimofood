@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { formatRupiah } from "@/lib/pricing";
 import { useCart } from "./CartProvider";
+import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
 
 export function CatalogView({ products, packingFee }) {
   const searchParams = useSearchParams();
@@ -27,6 +28,7 @@ export function CatalogView({ products, packingFee }) {
   });
 
   const { addItem, totalCount, setDrawerOpen } = useCart();
+  const [quickBuyItems, setQuickBuyItems] = useState(null);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -48,9 +50,9 @@ export function CatalogView({ products, packingFee }) {
             Katalog Cimoring &amp; Hampers
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-muted sm:text-base">
-            Pilih varian rasa dan ukuran kemasan yang tersedia. Biaya packing
-            aman empat lapis sebesar {formatRupiah(packingFee)} dihitung sekali
-            per pesanan saat checkout.
+            Pilih varian rasa dan ukuran kemasan, lalu klik Beli Produk untuk
+            menanyakan stok lewat WhatsApp atau masukkan ke keranjang. Biaya
+            packing aman 4 lapis {formatRupiah(packingFee)} per pesanan.
           </p>
         </div>
 
@@ -209,29 +211,53 @@ export function CatalogView({ products, packingFee }) {
                 </div>
 
                 {selectedVar && (
-                  <div className="mt-5 border-t border-subtle pt-4">
-                    <div className="flex items-end justify-between gap-3">
-                      <div>
-                        <p className="text-xs text-muted">
-                          Harga ({selectedVar.size_label}, {selectedVar.weight_grams} g)
-                        </p>
-                        <p className="text-xl font-bold text-ink tabular-nums">
-                          {formatRupiah(selectedVar.sell_price)}
-                        </p>
-                      </div>
+                  <div className="mt-5 border-t border-subtle pt-4 space-y-3">
+                    <div>
+                      <p className="text-xs text-muted">
+                        Harga ({selectedVar.size_label},{" "}
+                        {selectedVar.weight_grams} g)
+                      </p>
+                      <p className="text-xl font-bold text-ink tabular-nums">
+                        {formatRupiah(selectedVar.sell_price)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        disabled={!selectedVar.is_available}
+                        onClick={() =>
+                          setQuickBuyItems([
+                            {
+                              variantId: selectedVar.id,
+                              productId: product.id,
+                              productName: product.name,
+                              imageUrl:
+                                product.image_url ||
+                                "/placeholders/product-placeholder.svg",
+                              sizeLabel: selectedVar.size_label,
+                              weightGrams: selectedVar.weight_grams,
+                              sellPrice: selectedVar.sell_price,
+                              quantity: 1,
+                            },
+                          ])
+                        }
+                        className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover disabled:bg-sand disabled:text-muted"
+                      >
+                        {selectedVar.is_available
+                          ? "Beli Produk"
+                          : "Stok Habis"}
+                      </button>
                       <button
                         type="button"
                         disabled={!selectedVar.is_available}
                         onClick={() => addItem(product, selectedVar, 1)}
-                        className="min-h-11 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover disabled:bg-sand disabled:text-muted"
+                        className="min-h-11 rounded-full border border-control bg-canvas px-4 py-2 text-sm font-semibold text-ink hover:bg-sand disabled:opacity-50"
                       >
-                        {selectedVar.is_available
-                          ? "Tambah"
-                          : "Stok Habis"}
+                        + Keranjang
                       </button>
                     </div>
                     {selectedVar.stock_note && (
-                      <p className="mt-2 text-xs text-amber-ink">
+                      <p className="text-xs text-amber-ink">
                         {selectedVar.stock_note}
                       </p>
                     )}
@@ -245,16 +271,23 @@ export function CatalogView({ products, packingFee }) {
 
       <div className="mt-10 rounded-xl border border-subtle bg-sand p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-ink">
-          Sudah selesai memilih varian? Lanjutkan ke checkout untuk menghitung
-          estimasi dan konfirmasi stok via WhatsApp.
+          Beli lebih dari satu varian rasa? Kumpulkan dulu di keranjang lalu
+          konfirmasi semuanya sekaligus lewat WhatsApp.
         </p>
         <Link
           href="/checkout"
           className="min-h-11 inline-flex shrink-0 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90"
         >
-          Menuju Halaman Checkout
+          Lanjut dari Keranjang
         </Link>
       </div>
+
+      <WhatsAppOrderModal
+        open={Boolean(quickBuyItems)}
+        onClose={() => setQuickBuyItems(null)}
+        initialItems={quickBuyItems || []}
+        packingFee={packingFee}
+      />
     </div>
   );
 }

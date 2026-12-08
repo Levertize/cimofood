@@ -48,8 +48,8 @@ export function AdminLoginForm({ isPreviewMode }) {
             Masuk Dasbor Admin
           </h1>
           <p className="mt-1.5 text-sm text-muted">
-            Khusus pengelola CimoFood untuk cek ongkir, verifikasi bukti bayar,
-            kelola stok, dan rekap laporan penjualan.
+            Khusus pengelola CimoFood untuk pantau pesanan pending, ubah status
+            ke selesai dan riwayat, atur stok, serta rekap penjualan.
           </p>
         </div>
 

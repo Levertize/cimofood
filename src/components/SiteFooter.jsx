@@ -44,7 +44,7 @@ export function SiteFooter({ settings }) {
                 </li>
                 <li>
                   <Link href="/cek-pesanan" className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline">
-                    Cek Pesanan & Upload Bukti
+                    Cek Pesanan &amp; QRIS
                   </Link>
                 </li>
                 <li>
@@ -58,7 +58,7 @@ export function SiteFooter({ settings }) {
             <div className="space-y-2">
               <p className="text-sm font-semibold text-ink">Layanan & Pengiriman</p>
               <p className="text-sm text-muted">
-                Ekspedisi: Mandiri/Lokal, Anteraja, J&amp;T, JNE
+                Pengantaran: COD Purwokerto &amp; Sekitarnya, Luar Kota via Shopee
               </p>
               {adminWa ? (
                 <a

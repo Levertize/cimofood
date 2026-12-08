@@ -17,10 +17,10 @@ gsap.registerPlugin(useGSAP, ScrollTrigger);
 const MARQUEE_FACTS = [
   "Produksi Mandiri Sejak 2017",
   "Bersertifikat Halal & Izin PIRT",
-  "Pesan Dulu, Ambil Segar Setelah Bayar",
-  "Harga Website Dijaga <= Shopee",
+  "Konfirmasi Stok & Bayar via WhatsApp",
+  "Pembayaran QRIS TOKO ANDREAS",
   "Kemasan Aman 4 Lapis (Rp2.000/Order)",
-  "Ekspedisi Anteraja, J&T, JNE, & Lokal",
+  "COD Purwokerto & Luar Kota via Shopee",
 ];
 
 const SOP_BEATS = [
@@ -264,8 +264,9 @@ export function LandingExperience({ products, settings }) {
                   Cimoring Asli Sejak 2017, Dikemas Aman ke Kota Kamu.
                 </h1>
                 <p className="hero-enter max-w-lg text-base leading-relaxed text-muted sm:text-lg">
-                  Pesan langsung dari rumah produksi tanpa potongan komisi
-                  marketplace, diambil segar setelah pembayaran terverifikasi.
+                  Pesan langsung dari rumah produksi UMKM Cimoring, tanya stok
+                  lewat WhatsApp, lalu pilih COD area Purwokerto atau pengiriman
+                  luar kota via Shopee.
                 </p>
 
                 <div className="hero-enter flex flex-wrap items-center gap-3 pt-1">
@@ -326,8 +327,9 @@ export function LandingExperience({ products, settings }) {
                       Jaminan Harga &amp; Stok Segar
                     </p>
                     <p className="mt-0.5 text-sm text-ink">
-                      Harga website dijaga tidak melebihi harga Shopee Cimoring,
-                      stok dikonfirmasi admin maksimal 1 jam sebelum transfer.
+                      Harga website dijaga tidak melebihi harga Shopee Cimoring.
+                      Stok dan pengiriman dipastikan dulu di WhatsApp sebelum
+                      kamu bayar lewat QRIS atau COD.
                     </p>
                   </div>
                 </div>
@@ -370,6 +372,7 @@ export function LandingExperience({ products, settings }) {
         {/* 3. Etalase Varian Berbasis Scroll (terhubung ke katalog) */}
         <VarianShowcase
           products={products}
+          packingFee={Number(settings?.packing_fee ?? 2000)}
           onScrollToY={(y) => {
             if (lenisRef.current?.lenis) {
               lenisRef.current.lenis.scrollTo(y, { duration: 0.75 });
