@@ -98,7 +98,7 @@ export function ThemeToggle() {
       aria-label={isDark ? "Ganti ke tema terang" : "Ganti ke tema gelap"}
       aria-pressed={isDark}
       title={isDark ? "Tema Terang" : "Tema Gelap"}
-      className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-control bg-surface text-ink hover:bg-sand overflow-hidden"
+      className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-control bg-surface text-ink hover:bg-sand overflow-hidden transition-colors duration-200 active:scale-[0.97]"
     >
       {/* Ikon Matahari (Terang) */}
       <svg
@@ -111,7 +111,7 @@ export function ThemeToggle() {
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        className={`transition-all duration-500 ease-out ${
+        className={`transition-[opacity,transform] duration-300 ease-out ${
           isDark
             ? "scale-0 -rotate-90 opacity-0"
             : "scale-100 rotate-0 opacity-100"
@@ -132,7 +132,7 @@ export function ThemeToggle() {
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        className={`absolute transition-all duration-500 ease-out ${
+        className={`absolute transition-[opacity,transform] duration-300 ease-out ${
           isDark
             ? "scale-100 rotate-0 opacity-100"
             : "scale-0 rotate-90 opacity-0"
