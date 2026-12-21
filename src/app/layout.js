@@ -2,6 +2,7 @@ import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { CartProvider } from "@/components/CartProvider";
 import { ThemeSync } from "@/components/ThemeToggle";
+import { AppToaster } from "@/components/AppToaster";
 
 const fraunces = Fraunces({
   subsets: ["latin"],
@@ -34,6 +35,7 @@ export default function RootLayout({ children }) {
           Langsung ke konten utama
         </a>
         <CartProvider>{children}</CartProvider>
+        <AppToaster />
       </body>
     </html>
   );

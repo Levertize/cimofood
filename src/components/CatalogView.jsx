@@ -1,9 +1,18 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { AnimatePresence, motion } from "motion/react";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { formatRupiah } from "@/lib/pricing";
+import {
+  SPRING,
+  TRANSITION,
+  getPressProps,
+  useSafeReducedMotion,
+} from "@/lib/motion-tokens";
+import { SlidingRupiah } from "./motion/MotionPrimitives";
 import { useCart } from "./CartProvider";
 import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
 
@@ -28,7 +37,24 @@ export function CatalogView({ products, packingFee }) {
   });
 
   const { addItem, totalCount, setDrawerOpen } = useCart();
+  const reduceMotion = useSafeReducedMotion();
+  const pressProps = getPressProps(reduceMotion);
+  const [gridRef] = useAutoAnimate({
+    duration: 240,
+    easing: "ease-out",
+  });
+
+  const addedTimerRef = useRef(0);
   const [quickBuyItems, setQuickBuyItems] = useState(null);
+  const [justAddedKey, setJustAddedKey] = useState("");
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current) {
+        window.clearTimeout(addedTimerRef.current);
+      }
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -41,6 +67,17 @@ export function CatalogView({ products, packingFee }) {
       );
     });
   }, [products, category, query]);
+
+  function handleAddToCart(product, variant) {
+    if (!variant?.is_available) return;
+    addItem(product, variant, 1);
+    const key = `${product.id}-${variant.id}`;
+    setJustAddedKey(key);
+    if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
+    addedTimerRef.current = window.setTimeout(() => {
+      setJustAddedKey("");
+    }, 1600);
+  }
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -57,18 +94,23 @@ export function CatalogView({ products, packingFee }) {
         </div>
 
         {totalCount > 0 && (
-          <button
+          <motion.button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="min-h-11 self-start rounded-full bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95"
+            {...pressProps}
+            className="min-h-11 self-start rounded-full bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition-opacity tabular-nums"
           >
             Lihat Keranjang ({totalCount} item)
-          </button>
+          </motion.button>
         )}
       </div>
 
       <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div role="tablist" aria-label="Filter kategori produk" className="flex flex-wrap gap-2">
+        <div
+          role="tablist"
+          aria-label="Filter kategori produk"
+          className="flex flex-wrap gap-2"
+        >
           {[
             { id: "semua", label: "Semua Produk" },
             { id: "varian", label: "Varian Rasa" },
@@ -76,20 +118,29 @@ export function CatalogView({ products, packingFee }) {
           ].map((tab) => {
             const active = category === tab.id;
             return (
-              <button
+              <motion.button
                 key={tab.id}
                 type="button"
                 role="tab"
                 aria-selected={active}
                 onClick={() => setCategory(tab.id)}
-                className={`min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors ${
+                {...pressProps}
+                className={`relative min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors ${
                   active
-                    ? "border-ink bg-ink text-canvas"
+                    ? "border-ink text-canvas"
                     : "border-control bg-surface text-ink hover:bg-sand"
                 }`}
               >
-                {tab.label}
-              </button>
+                {active && (
+                  <motion.span
+                    layoutId="catalog-active-tab"
+                    transition={SPRING.selection}
+                    className="absolute inset-0 rounded-full bg-ink"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">{tab.label}</span>
+              </motion.button>
             );
           })}
         </div>
@@ -120,29 +171,35 @@ export function CatalogView({ products, packingFee }) {
           <p className="mt-2 text-sm text-muted">
             Coba hapus kata kunci pencarian atau pilih kategori Semua Produk.
           </p>
-          <button
+          <motion.button
             type="button"
             onClick={() => {
               setQuery("");
               setCategory("semua");
             }}
-            className="mt-4 min-h-11 rounded-full border border-control bg-canvas px-5 text-sm font-semibold text-ink hover:bg-sand"
+            {...pressProps}
+            className="mt-4 min-h-11 rounded-full border border-control bg-canvas px-5 text-sm font-semibold text-ink hover:bg-sand transition-colors"
           >
             Tampilkan Semua Produk
-          </button>
+          </motion.button>
         </div>
       ) : (
-        <div className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+        <div
+          ref={gridRef}
+          className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3"
+        >
           {filtered.map((product) => {
             const variants = product.variants || [];
             const selectedVar =
               variants.find((v) => v.id === selectedSizes[product.id]) ||
               variants[0];
+            const isJustAdded =
+              justAddedKey === `${product.id}-${selectedVar?.id || ""}`;
 
             return (
               <article
                 key={product.id}
-                className="flex flex-col justify-between rounded-2xl border border-subtle bg-surface p-5"
+                className="group flex flex-col justify-between rounded-2xl border border-subtle bg-surface p-5 transition-[transform,border-color,box-shadow] duration-200 ease-out [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:border-control [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_12px_28px_rgba(23,22,20,0.08)]"
               >
                 <div>
                   <div className="overflow-hidden rounded-xl border border-subtle bg-sand">
@@ -154,7 +211,7 @@ export function CatalogView({ products, packingFee }) {
                       alt={`Foto ${product.name}`}
                       width="600"
                       height="450"
-                      className="h-auto w-full object-cover"
+                      className="h-auto w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
                     />
                   </div>
 
@@ -187,7 +244,7 @@ export function CatalogView({ products, packingFee }) {
                       {variants.map((v) => {
                         const isSelected = v.id === selectedVar?.id;
                         return (
-                          <button
+                          <motion.button
                             key={v.id}
                             type="button"
                             onClick={() =>
@@ -196,6 +253,7 @@ export function CatalogView({ products, packingFee }) {
                                 [product.id]: v.id,
                               }))
                             }
+                            {...pressProps}
                             className={`min-h-11 rounded-md border px-3 text-xs font-semibold transition-colors ${
                               isSelected
                                 ? "border-ink bg-ink text-canvas"
@@ -203,7 +261,7 @@ export function CatalogView({ products, packingFee }) {
                             }`}
                           >
                             {v.size_label}
-                          </button>
+                          </motion.button>
                         );
                       })}
                     </div>
@@ -211,18 +269,17 @@ export function CatalogView({ products, packingFee }) {
                 </div>
 
                 {selectedVar && (
-                  <div className="mt-5 border-t border-subtle pt-4 space-y-3">
+                  <div className="mt-5 space-y-3 border-t border-subtle pt-4">
                     <div>
                       <p className="text-xs text-muted">
-                        Harga ({selectedVar.size_label},{" "}
-                        {selectedVar.weight_grams} g)
+                        Harga ({selectedVar.size_label})
                       </p>
-                      <p className="text-xl font-bold text-ink tabular-nums">
-                        {formatRupiah(selectedVar.sell_price)}
-                      </p>
+                      <div className="mt-0.5 text-xl font-bold text-ink">
+                        <SlidingRupiah amount={selectedVar.sell_price} />
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      <button
+                      <motion.button
                         type="button"
                         disabled={!selectedVar.is_available}
                         onClick={() =>
@@ -241,20 +298,83 @@ export function CatalogView({ products, packingFee }) {
                             },
                           ])
                         }
-                        className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover disabled:bg-sand disabled:text-muted"
+                        {...getPressProps(
+                          reduceMotion,
+                          !selectedVar.is_available
+                        )}
+                        className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:bg-sand disabled:text-muted"
                       >
                         {selectedVar.is_available
                           ? "Beli Produk"
                           : "Stok Habis"}
-                      </button>
-                      <button
+                      </motion.button>
+                      <motion.button
                         type="button"
                         disabled={!selectedVar.is_available}
-                        onClick={() => addItem(product, selectedVar, 1)}
-                        className="min-h-11 rounded-full border border-control bg-canvas px-4 py-2 text-sm font-semibold text-ink hover:bg-sand disabled:opacity-50"
+                        onClick={() => handleAddToCart(product, selectedVar)}
+                        {...getPressProps(
+                          reduceMotion,
+                          !selectedVar.is_available
+                        )}
+                        className={`min-h-11 inline-flex items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
+                          isJustAdded
+                            ? "border-forest bg-forest text-white"
+                            : "border-control bg-canvas text-ink hover:bg-sand"
+                        }`}
                       >
-                        + Keranjang
-                      </button>
+                        <AnimatePresence mode="wait" initial={false}>
+                          {isJustAdded ? (
+                            <motion.span
+                              key="added"
+                              initial={
+                                reduceMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0, y: 6 }
+                              }
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={
+                                reduceMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0, y: -6 }
+                              }
+                              transition={TRANSITION.swap}
+                              className="inline-flex items-center gap-1.5"
+                            >
+                              <svg
+                                viewBox="0 0 16 16"
+                                className="h-3.5 w-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.4"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M3.5 8.5l3 3 6-7" />
+                              </svg>
+                              <span>Ditambahkan</span>
+                            </motion.span>
+                          ) : (
+                            <motion.span
+                              key="add"
+                              initial={
+                                reduceMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0, y: -6 }
+                              }
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={
+                                reduceMotion
+                                  ? { opacity: 0 }
+                                  : { opacity: 0, y: 6 }
+                              }
+                              transition={TRANSITION.swap}
+                            >
+                              + Keranjang
+                            </motion.span>
+                          )}
+                        </AnimatePresence>
+                      </motion.button>
                     </div>
                     {selectedVar.stock_note && (
                       <p className="text-xs text-amber-ink">
@@ -269,14 +389,14 @@ export function CatalogView({ products, packingFee }) {
         </div>
       )}
 
-      <div className="mt-10 rounded-xl border border-subtle bg-sand p-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mt-10 flex flex-col gap-3 rounded-xl border border-subtle bg-sand p-5 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-ink">
           Beli lebih dari satu varian rasa? Kumpulkan dulu di keranjang lalu
           konfirmasi semuanya sekaligus lewat WhatsApp.
         </p>
         <Link
           href="/checkout"
-          className="min-h-11 inline-flex shrink-0 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90"
+          className="min-h-11 inline-flex shrink-0 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
         >
           Lanjut dari Keranjang
         </Link>

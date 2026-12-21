@@ -2,17 +2,32 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { motion } from "motion/react";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { toast } from "sonner";
 import { COURIERS, DEFAULT_QRIS_IMAGE_URL } from "@/lib/constants";
 import {
   buildOrderConfirmationText,
   formatRupiah,
   getCourierLabel,
 } from "@/lib/pricing";
+import {
+  TRANSITION,
+  getPressProps,
+  useSafeReducedMotion,
+} from "@/lib/motion-tokens";
 import { upsertRecentOrder } from "@/lib/recent-orders";
+import { SlidingRupiah } from "./motion/MotionPrimitives";
 import { useCart } from "./CartProvider";
 
 export function CheckoutView({ packingFee }) {
   const { items, hydrated, subtotal, updateQuantity, clearCart } = useCart();
+  const reduceMotion = useSafeReducedMotion();
+  const pressProps = getPressProps(reduceMotion);
+  const [listRef] = useAutoAnimate({
+    duration: 220,
+    easing: "ease-out",
+  });
 
   const [customerName, setCustomerName] = useState("");
   const [customerWhatsapp, setCustomerWhatsapp] = useState("");
@@ -65,7 +80,11 @@ export function CheckoutView({ packingFee }) {
 
       upsertRecentOrder(data.order, "whatsapp_qris");
       setCreatedResult(data);
-      clearCart();
+      clearCart(true);
+
+      toast.success(`Pesanan ${data.order.order_code} tercatat`, {
+        description: "Lanjutkan konfirmasi stok lewat WhatsApp admin.",
+      });
 
       if (data.whatsappUrl) {
         const opened = window.open(
@@ -79,6 +98,7 @@ export function CheckoutView({ packingFee }) {
       }
     } catch (err) {
       setError(err.message);
+      toast.error(err.message || "Gagal menyimpan pesanan.");
     } finally {
       setSubmitting(false);
     }
@@ -88,9 +108,10 @@ export function CheckoutView({ packingFee }) {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
+      toast.success("Pesan otomatis WhatsApp tersalin");
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Abaikan jika browser memblokir akses clipboard
+      toast.error("Gagal menyalin teks. Salin manual dari kotak pratinjau.");
     }
   }
 
@@ -112,7 +133,12 @@ export function CheckoutView({ packingFee }) {
 
     return (
       <div className="mx-auto max-w-3xl px-4 py-10 sm:px-6">
-        <div className="rounded-2xl border border-forest bg-surface p-6 sm:p-8 space-y-6">
+        <motion.div
+          initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={TRANSITION.reveal}
+          className="rounded-2xl border border-forest bg-surface p-6 sm:p-8 space-y-6"
+        >
           <div>
             <span className="inline-flex rounded-full bg-amber-bg px-3 py-1 text-xs font-semibold text-white">
               Tercatat sebagai Pesanan Pending
@@ -243,7 +269,7 @@ export function CheckoutView({ packingFee }) {
               {messageText}
             </pre>
           </div>
-        </div>
+        </motion.div>
       </div>
     );
   }
@@ -440,7 +466,7 @@ export function CheckoutView({ packingFee }) {
               </span>
             </div>
 
-            <ul className="space-y-3">
+            <ul ref={listRef} className="space-y-3">
               {items.map((item) => (
                 <li
                   key={item.variantId}
@@ -471,29 +497,31 @@ export function CheckoutView({ packingFee }) {
                   </div>
 
                   <div className="flex items-center gap-1.5">
-                    <button
+                    <motion.button
                       type="button"
                       onClick={() =>
                         updateQuantity(item.variantId, item.quantity - 1)
                       }
                       aria-label={`Kurangi ${item.productName}`}
-                      className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand"
+                      {...pressProps}
+                      className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors"
                     >
                       -
-                    </button>
+                    </motion.button>
                     <span className="min-w-7 text-center text-sm font-semibold text-ink tabular-nums">
                       {item.quantity}
                     </span>
-                    <button
+                    <motion.button
                       type="button"
                       onClick={() =>
                         updateQuantity(item.variantId, item.quantity + 1)
                       }
                       aria-label={`Tambah ${item.productName}`}
-                      className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand"
+                      {...pressProps}
+                      className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors"
                     >
                       +
-                    </button>
+                    </motion.button>
                   </div>
                 </li>
               ))}
@@ -515,8 +543,8 @@ export function CheckoutView({ packingFee }) {
           <dl className="space-y-2.5 border-t border-subtle pt-4 text-sm">
             <div className="flex justify-between gap-2">
               <dt className="text-muted">Subtotal Produk</dt>
-              <dd className="font-semibold text-ink tabular-nums">
-                {formatRupiah(subtotal)}
+              <dd className="font-semibold text-ink">
+                <SlidingRupiah amount={subtotal} />
               </dd>
             </div>
             <div className="flex justify-between gap-2">
@@ -543,8 +571,8 @@ export function CheckoutView({ packingFee }) {
                   ? "Estimasi (Belum Ongkir)"
                   : "Estimasi Total"}
               </dt>
-              <dd className="font-bold text-ink tabular-nums">
-                {formatRupiah(subtotal + packingFee)}
+              <dd className="font-bold text-ink">
+                <SlidingRupiah amount={subtotal + packingFee} />
               </dd>
             </div>
           </dl>
@@ -563,15 +591,16 @@ export function CheckoutView({ packingFee }) {
             </p>
           </div>
 
-          <button
+          <motion.button
             type="submit"
             disabled={submitting}
-            className="min-h-12 w-full rounded-full bg-chili px-6 py-3 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+            {...getPressProps(reduceMotion, submitting)}
+            className="min-h-12 w-full rounded-full bg-chili px-6 py-3 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
           >
             {submitting
               ? "Mencatat & Membuka WhatsApp..."
               : "Konfirmasi & Lanjut ke WhatsApp"}
-          </button>
+          </motion.button>
         </aside>
       </form>
     </div>

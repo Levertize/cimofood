@@ -2,13 +2,23 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { AnimatePresence, motion } from "motion/react";
+import { toast } from "sonner";
 import { COURIERS, DEFAULT_QRIS_IMAGE_URL } from "@/lib/constants";
 import {
   buildOrderConfirmationText,
   formatRupiah,
   getCourierLabel,
 } from "@/lib/pricing";
+import {
+  EASE,
+  SPRING,
+  TRANSITION,
+  getPressProps,
+  useSafeReducedMotion,
+} from "@/lib/motion-tokens";
 import { upsertRecentOrder } from "@/lib/recent-orders";
+import { SlidingRupiah } from "./motion/MotionPrimitives";
 
 export function WhatsAppOrderModal({
   open,
@@ -17,15 +27,18 @@ export function WhatsAppOrderModal({
   packingFee = 2000,
   onOrderCreated,
 }) {
-  if (!open) return null;
-
   return (
-    <WhatsAppOrderModalContent
-      onClose={onClose}
-      initialItems={initialItems}
-      packingFee={packingFee}
-      onOrderCreated={onOrderCreated}
-    />
+    <AnimatePresence>
+      {open && (
+        <WhatsAppOrderModalContent
+          key="wa-order-modal"
+          onClose={onClose}
+          initialItems={initialItems}
+          packingFee={packingFee}
+          onOrderCreated={onOrderCreated}
+        />
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -52,6 +65,8 @@ function WhatsAppOrderModalContent({
   const [copied, setCopied] = useState(false);
   const [popupBlocked, setPopupBlocked] = useState(false);
 
+  const reduceMotion = useSafeReducedMotion();
+  const pressProps = getPressProps(reduceMotion);
   const dialogRef = useRef(null);
   const lastFocusedRef = useRef(null);
 
@@ -123,6 +138,10 @@ function WhatsAppOrderModalContent({
       setCreatedResult(data);
       if (onOrderCreated) onOrderCreated(data);
 
+      toast.success(`Pesanan ${data.order.order_code} tercatat`, {
+        description: "Lanjutkan konfirmasi stok lewat WhatsApp admin.",
+      });
+
       if (data.whatsappUrl) {
         const opened = window.open(
           data.whatsappUrl,
@@ -135,6 +154,7 @@ function WhatsAppOrderModalContent({
       }
     } catch (err) {
       setError(err.message);
+      toast.error(err.message || "Gagal mencatat pesanan.");
     } finally {
       setSubmitting(false);
     }
@@ -144,25 +164,40 @@ function WhatsAppOrderModalContent({
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
+      toast.success("Pesan otomatis WhatsApp tersalin");
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Abaikan jika browser memblokir akses clipboard
+      toast.error("Gagal menyalin teks. Salin manual dari kotak pratinjau.");
     }
   }
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
-      <div
+      <motion.div
+        initial={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE.out }}
         className="fixed inset-0 bg-[#121110]/65 backdrop-blur-[1px]"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      <div
+      <motion.div
         ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="wa-order-modal-title"
+        initial={
+          reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.96, y: 14 }
+        }
+        animate={
+          reduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }
+        }
+        exit={
+          reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 8 }
+        }
+        transition={reduceMotion ? { duration: 0 } : TRANSITION.panelIn}
         className="relative z-10 flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-control bg-surface shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-subtle bg-sand px-5 py-4">
@@ -180,27 +215,55 @@ function WhatsAppOrderModalContent({
             </h2>
           </div>
 
-          <button
+          <motion.button
             type="button"
             data-close-modal
             onClick={onClose}
             aria-label="Tutup jendela konfirmasi"
-            className="min-h-11 shrink-0 rounded-md border border-control bg-surface px-3.5 text-sm font-semibold text-ink hover:bg-canvas"
+            {...pressProps}
+            className="min-h-11 shrink-0 rounded-md border border-control bg-surface px-3.5 text-sm font-semibold text-ink hover:bg-canvas transition-colors"
           >
             Tutup
-          </button>
+          </motion.button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          {createdResult?.order ? (
-            <div className="space-y-4">
-              <div
-                role="status"
-                className="rounded-xl border border-forest bg-sand p-4 space-y-1.5 text-sm"
+          <AnimatePresence mode="wait" initial={false}>
+            {createdResult?.order ? (
+              <motion.div
+                key="wa-modal-success"
+                initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={TRANSITION.panelIn}
+                className="space-y-4"
               >
-                <p className="font-semibold text-forest">
-                  Pesanan masuk ke antrean Pending admin
-                </p>
+                <div
+                  role="status"
+                  className="rounded-xl border border-forest bg-sand p-4 space-y-1.5 text-sm"
+                >
+                  <p className="inline-flex items-center gap-2 font-semibold text-forest">
+                    <motion.span
+                      initial={reduceMotion ? false : { scale: 0.5, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      transition={SPRING.pop}
+                      className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-forest text-white"
+                      aria-hidden="true"
+                    >
+                      <svg
+                        viewBox="0 0 16 16"
+                        className="h-3 w-3"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3.5 8.5l3 3 6-7" />
+                      </svg>
+                    </motion.span>
+                    <span>Pesanan masuk ke antrean Pending admin</span>
+                  </p>
                 <p className="text-xs leading-relaxed text-muted">
                   Kode pesanan{" "}
                   <strong className="text-ink tabular-nums">
@@ -319,49 +382,84 @@ function WhatsAppOrderModalContent({
                       sebelum melakukan pembayaran.
                     </p>
                   </div>
-                  <button
+                  <motion.button
                     type="button"
                     onClick={() => setShowQris((prev) => !prev)}
                     aria-expanded={showQris}
-                    className="min-h-10 rounded-md border border-control bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas"
+                    {...pressProps}
+                    className="min-h-10 rounded-md border border-control bg-surface px-3 text-xs font-semibold text-ink hover:bg-canvas transition-colors"
                   >
                     {showQris ? "Sembunyikan QRIS" : "Lihat QRIS"}
-                  </button>
+                  </motion.button>
                 </div>
 
-                {showQris && (
-                  <div className="space-y-2 border-t border-subtle pt-3">
-                    <div className="inline-block rounded-xl border border-subtle bg-white p-2.5">
-                      <img
-                        src={
-                          createdResult.paymentInfo?.qris_image_url ||
-                          DEFAULT_QRIS_IMAGE_URL
-                        }
-                        alt="QRIS Resmi TOKO ANDREAS CimoFood"
-                        width="220"
-                        height="295"
-                        className="h-auto w-56 max-w-full rounded object-contain"
-                      />
-                    </div>
-                    <div>
-                      <a
-                        href={
-                          createdResult.paymentInfo?.qris_image_url ||
-                          DEFAULT_QRIS_IMAGE_URL
-                        }
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-xs font-semibold text-forest underline-offset-2 hover:underline"
-                      >
-                        Buka / Unduh Gambar QRIS Penuh
-                      </a>
-                    </div>
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {showQris && (
+                    <motion.div
+                      key="qris-collapse"
+                      initial={
+                        reduceMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, height: 0 }
+                      }
+                      animate={
+                        reduceMotion
+                          ? { opacity: 1 }
+                          : { opacity: 1, height: "auto" }
+                      }
+                      exit={
+                        reduceMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, height: 0 }
+                      }
+                      transition={{
+                        duration: reduceMotion ? 0 : 0.24,
+                        ease: EASE.out,
+                      }}
+                      className="overflow-hidden"
+                    >
+                      <div className="space-y-2 border-t border-subtle pt-3">
+                        <div className="inline-block rounded-xl border border-subtle bg-white p-2.5">
+                          <img
+                            src={
+                              createdResult.paymentInfo?.qris_image_url ||
+                              DEFAULT_QRIS_IMAGE_URL
+                            }
+                            alt="QRIS Resmi TOKO ANDREAS CimoFood"
+                            width="220"
+                            height="295"
+                            className="h-auto w-56 max-w-full rounded object-contain"
+                          />
+                        </div>
+                        <div>
+                          <a
+                            href={
+                              createdResult.paymentInfo?.qris_image_url ||
+                              DEFAULT_QRIS_IMAGE_URL
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-xs font-semibold text-forest underline-offset-2 hover:underline"
+                          >
+                            Buka / Unduh Gambar QRIS Penuh
+                          </a>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
-            </div>
-          ) : (
-            <form onSubmit={handleConfirmOrder} className="space-y-4">
+              </motion.div>
+            ) : (
+              <motion.form
+                key="wa-modal-form"
+                initial={reduceMotion ? false : { opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: reduceMotion ? 0 : 0.16 }}
+                onSubmit={handleConfirmOrder}
+                className="space-y-4"
+              >
               <div
                 role="status"
                 className="rounded-xl border border-amber-bg bg-sand p-3.5 text-xs leading-relaxed text-ink"
@@ -402,30 +500,32 @@ function WhatsAppOrderModalContent({
                     </div>
 
                     <div className="flex items-center gap-1.5">
-                      <button
+                      <motion.button
                         type="button"
                         onClick={() =>
                           updateItemQty(item.variantId, item.quantity - 1)
                         }
                         disabled={item.quantity <= 1}
                         aria-label={`Kurangi jumlah ${item.productName}`}
-                        className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand disabled:opacity-40"
+                        {...getPressProps(reduceMotion, item.quantity <= 1)}
+                        className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-40"
                       >
                         -
-                      </button>
+                      </motion.button>
                       <span className="min-w-7 text-center text-sm font-semibold text-ink tabular-nums">
                         {item.quantity}
                       </span>
-                      <button
+                      <motion.button
                         type="button"
                         onClick={() =>
                           updateItemQty(item.variantId, item.quantity + 1)
                         }
                         aria-label={`Tambah jumlah ${item.productName}`}
-                        className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand"
+                        {...pressProps}
+                        className="min-h-11 min-w-11 rounded-md border border-control bg-surface text-sm font-semibold text-ink hover:bg-sand transition-colors"
                       >
                         +
-                      </button>
+                      </motion.button>
                     </div>
                   </li>
                 ))}
@@ -538,8 +638,8 @@ function WhatsAppOrderModalContent({
                   <dt className="text-muted">
                     Subtotal Produk ({totalCount} item)
                   </dt>
-                  <dd className="font-semibold text-ink tabular-nums">
-                    {formatRupiah(subtotal)}
+                  <dd className="font-semibold text-ink">
+                    <SlidingRupiah amount={subtotal} />
                   </dd>
                 </div>
                 <div className="flex justify-between gap-2">
@@ -554,34 +654,40 @@ function WhatsAppOrderModalContent({
                       ? "Estimasi (Belum Ongkir Shopee)"
                       : "Total Estimasi"}
                   </dt>
-                  <dd className="font-bold text-ink tabular-nums">
-                    {formatRupiah(totalEstimate)}
+                  <dd className="font-bold text-ink">
+                    <SlidingRupiah amount={totalEstimate} />
                   </dd>
                 </div>
               </dl>
 
               <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row">
-                <button
+                <motion.button
                   type="button"
                   onClick={onClose}
-                  className="min-h-11 rounded-full border border-control bg-surface px-5 text-sm font-semibold text-ink hover:bg-sand"
+                  {...pressProps}
+                  className="min-h-11 rounded-full border border-control bg-surface px-5 text-sm font-semibold text-ink hover:bg-sand transition-colors"
                 >
                   Batal
-                </button>
-                <button
+                </motion.button>
+                <motion.button
                   type="submit"
                   disabled={submitting || items.length === 0}
-                  className="min-h-11 flex-1 rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+                  {...getPressProps(
+                    reduceMotion,
+                    submitting || items.length === 0
+                  )}
+                  className="min-h-11 flex-1 rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
                 >
                   {submitting
                     ? "Mencatat & Membuka WhatsApp..."
                     : "Konfirmasi & Lanjut ke WhatsApp"}
-                </button>
+                </motion.button>
               </div>
-            </form>
-          )}
+              </motion.form>
+            )}
+          </AnimatePresence>
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import {
   useSpring,
   useTransform,
 } from "motion/react";
-import { normalizeWhatsapp } from "@/lib/pricing";
+import { formatRupiah, normalizeWhatsapp } from "@/lib/pricing";
 import {
   BLUR,
   SPRING,
@@ -18,6 +18,7 @@ import {
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 import { FactTicker, SectionReveal } from "./motion/MotionPrimitives";
+import { SectionBackdrop } from "./motion/SectionBackdrop";
 import { VarianShowcase } from "./VarianShowcase";
 import { PackingShowcase } from "./PackingShowcase";
 import { OrderFlowStage } from "./OrderFlowStage";
@@ -53,9 +54,13 @@ const MotionLink = motion.create(Link);
 
 export function LandingExperience({ products, settings }) {
   const heroRef = useRef(null);
+  const closingRef = useRef(null);
   const reduceMotion = useSafeReducedMotion();
 
   const hampersProduct = products.find((p) => p.category === "hampers");
+  const hampersVariants = hampersProduct?.variants || [];
+  const hampersVariant =
+    hampersVariants.find((v) => v.is_available) || hampersVariants[0] || null;
 
   const pirtNumber =
     settings?.pirt_number && !settings.pirt_number.startsWith("[")
@@ -65,6 +70,18 @@ export function LandingExperience({ products, settings }) {
     settings?.halal_number && !settings.halal_number.startsWith("[")
       ? settings.halal_number
       : "Tersertifikasi Halal";
+  const heroFacts = [
+    {
+      label: "Sertifikat",
+      value: halalNumber === "Tersertifikasi Halal" ? "Halal" : halalNumber,
+    },
+    {
+      label: "Izin edar",
+      value:
+        pirtNumber === "Terdaftar Dinas Kesehatan" ? "PIRT Dinkes" : pirtNumber,
+    },
+    { label: "Harga", value: "Tidak melebihi Shopee" },
+  ];
   const adminWa = normalizeWhatsapp(settings?.admin_whatsapp);
 
   const { scrollYProgress: heroScrollProgress } = useScroll({
@@ -92,30 +109,30 @@ export function LandingExperience({ products, settings }) {
         <section
           ref={heroRef}
           aria-labelledby="hero-heading"
-          className="bg-canvas"
+          className="relative overflow-hidden bg-canvas"
         >
-          <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-10 lg:py-12">
-            <div className="grid items-center gap-8 md:grid-cols-12 lg:gap-10">
-              <div className="space-y-5 md:col-span-6">
+          <SectionBackdrop targetRef={heroRef} variant="hero" />
+          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:py-14">
+            <div className="grid items-center gap-8 md:grid-cols-12 lg:gap-14">
+              <div className="md:col-span-6 lg:col-span-7">
                 <h1
                   id="hero-heading"
-                  className="font-display text-3xl font-bold leading-[1.12] tracking-[-0.02em] text-ink text-balance sm:text-4xl lg:text-5xl"
+                  className="max-w-xl font-display text-3xl font-bold leading-[1.08] tracking-[-0.02em] text-ink text-balance sm:text-4xl lg:text-[3.4rem]"
                 >
                   Cimoring Asli Sejak 2017, Dikemas Aman ke Kota Kamu.
                 </h1>
 
                 <motion.p
                   {...heroItemMotion(0.06)}
-                  className="max-w-lg text-base leading-relaxed text-muted sm:text-lg"
+                  className="mt-5 max-w-md text-base leading-relaxed text-muted sm:text-lg"
                 >
-                  Pesan langsung dari rumah produksi UMKM Cimoring, tanya stok
-                  lewat WhatsApp, lalu pilih COD area Purwokerto atau pengiriman
-                  luar kota via Shopee.
+                  Pesan langsung dari rumah produksi, cek stok lewat WhatsApp,
+                  lalu pilih COD Purwokerto atau kirim luar kota via Shopee.
                 </motion.p>
 
                 <motion.div
                   {...heroItemMotion(0.12)}
-                  className="flex flex-wrap items-center gap-3 pt-1"
+                  className="mt-7 flex flex-wrap items-center gap-3"
                 >
                   <MotionLink
                     href="/katalog"
@@ -144,47 +161,34 @@ export function LandingExperience({ products, settings }) {
                   </MotionLink>
                 </motion.div>
 
-                <div className="grid gap-3 pt-2 sm:grid-cols-2">
-                  <motion.div
-                    {...heroItemMotion(0.18)}
-                    className="rounded-xl border border-subtle bg-surface p-3.5"
-                  >
-                    <p className="text-xs font-semibold text-forest">
-                      Sertifikat Halal
-                    </p>
-                    <p className="mt-0.5 text-sm font-semibold text-ink">
-                      {halalNumber}
-                    </p>
-                  </motion.div>
-                  <motion.div
-                    {...heroItemMotion(0.24)}
-                    className="rounded-xl border border-subtle bg-surface p-3.5"
-                  >
-                    <p className="text-xs font-semibold text-forest">
-                      Izin Edar PIRT
-                    </p>
-                    <p className="mt-0.5 text-sm font-semibold text-ink">
-                      {pirtNumber}
-                    </p>
-                  </motion.div>
-                  <motion.div
-                    {...heroItemMotion(0.3)}
-                    className="sm:col-span-2 rounded-xl border border-subtle bg-sand p-3.5"
-                  >
-                    <p className="text-xs font-semibold text-amber-ink">
-                      Jaminan Harga &amp; Stok Segar
-                    </p>
-                    <p className="mt-0.5 text-sm leading-relaxed text-ink">
-                      Harga website dijaga tidak melebihi harga Shopee Cimoring.
-                      Stok dan pengiriman dipastikan dulu di WhatsApp sebelum
-                      kamu bayar lewat QRIS atau COD.
-                    </p>
-                  </motion.div>
-                </div>
+                <motion.p
+                  {...heroItemMotion(0.16)}
+                  className="mt-4 max-w-md text-sm leading-relaxed text-muted"
+                >
+                  Stok selalu dicek dulu lewat WhatsApp sebelum kamu bayar lewat
+                  QRIS atau COD.
+                </motion.p>
+
+                <motion.dl
+                  {...heroItemMotion(0.2)}
+                  className="mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-subtle pt-5"
+                >
+                  {heroFacts.map((fact, idx) => (
+                    <div
+                      key={fact.label}
+                      className={idx === 0 ? "" : "border-l border-subtle pl-4"}
+                    >
+                      <dt className="text-xs text-muted">{fact.label}</dt>
+                      <dd className="mt-1 text-sm font-semibold leading-snug text-ink">
+                        {fact.value}
+                      </dd>
+                    </div>
+                  ))}
+                </motion.dl>
               </div>
 
-              <div className="md:col-span-6">
-                <div className="relative overflow-hidden rounded-2xl border border-subtle bg-sand aspect-[4/3]">
+              <div className="md:col-span-6 lg:col-span-5">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-sand md:aspect-[5/6] lg:aspect-[4/5]">
                   <motion.img
                     src="/images/hero-cimoring.jpg"
                     alt="Foto studio keripik Cimoring dalam kemasan standing pouch"
@@ -196,7 +200,7 @@ export function LandingExperience({ products, settings }) {
                         ? undefined
                         : { y: heroPhotoY, scale: heroPhotoScale }
                     }
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover object-[68%_50%]"
                   />
                 </div>
               </div>
@@ -216,47 +220,50 @@ export function LandingExperience({ products, settings }) {
         <OrderFlowStage />
 
         <section
+          ref={closingRef}
           aria-label="Reseller dan paket hampers Cimoring"
-          className="bg-canvas py-12 sm:py-14 lg:py-16"
+          className="relative overflow-hidden bg-canvas py-12 sm:py-14 lg:py-16"
         >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
-            <div className="grid gap-6 md:grid-cols-12">
-              <SectionReveal className="flex flex-col justify-between rounded-2xl bg-[var(--bg-forest-band)] p-6 text-[var(--ink-on-forest)] sm:p-8 md:col-span-7">
-                <div className="space-y-4">
-                  <div className="space-y-2.5">
-                    <h2 className="font-display text-2xl font-bold text-[var(--ink-on-forest)] sm:text-3xl">
-                      Ingin Jual Ulang Cimoring di Sekitarmu?
-                    </h2>
-                    <p className="max-w-lg text-sm leading-relaxed text-[var(--ink-on-forest-muted)] sm:text-base">
-                      UMKM Cimoring melayani reseller dan dropshipper langsung dari
-                      rumah produksi dengan pendampingan pengemasan dari tim
-                      CimoFood.
-                    </p>
-                  </div>
+          <SectionBackdrop targetRef={closingRef} variant="closing" />
+          <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
+            <div className="grid items-stretch gap-8 md:grid-cols-12 lg:gap-12">
+              <SectionReveal className="flex flex-col justify-between md:col-span-7">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.06em] text-forest">
+                    Kemitraan &amp; Grosir
+                  </p>
+                  <h2 className="mt-2 font-display text-3xl font-bold leading-tight tracking-[-0.02em] text-ink text-balance sm:text-4xl">
+                    Ingin Jual Ulang Cimoring di Sekitarmu?
+                  </h2>
+                  <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
+                    UMKM Cimoring melayani reseller dan dropshipper langsung dari
+                    rumah produksi dengan pendampingan pengemasan dari tim
+                    CimoFood.
+                  </p>
 
-                  <ul className="grid gap-3 pt-1">
+                  <ol className="mt-6 divide-y divide-subtle border-y border-subtle">
                     {RESELLER_POINTS.map((point, idx) => (
                       <li
                         key={point.title}
-                        className="flex items-start gap-3 rounded-xl border border-[var(--border-on-forest)] bg-[var(--surface-on-forest)] p-3.5"
+                        className="flex items-baseline gap-4 py-4"
                       >
-                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--ink-on-forest-accent)] text-xs font-bold text-[var(--pill-on-forest-ink)] tabular-nums">
-                          {idx + 1}
+                        <span className="w-6 shrink-0 text-xs font-semibold text-forest tabular-nums">
+                          {String(idx + 1).padStart(2, "0")}
                         </span>
                         <div>
-                          <p className="text-sm font-bold text-[var(--ink-on-forest)]">
+                          <p className="text-sm font-bold text-ink sm:text-base">
                             {point.title}
                           </p>
-                          <p className="mt-0.5 text-xs leading-relaxed text-[var(--ink-on-forest-muted)] sm:text-sm">
+                          <p className="mt-1 text-sm leading-relaxed text-muted">
                             {point.detail}
                           </p>
                         </div>
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                 </div>
 
-                <div className="mt-6 flex flex-wrap gap-3">
+                <div className="mt-7 flex flex-wrap items-center gap-3">
                   {adminWa ? (
                     <motion.a
                       href={`https://wa.me/${adminWa}?text=${encodeURIComponent(
@@ -265,17 +272,39 @@ export function LandingExperience({ products, settings }) {
                       target="_blank"
                       rel="noopener noreferrer"
                       {...pressProps}
-                      className="min-h-11 inline-flex items-center rounded-full bg-[var(--pill-on-forest-bg)] px-5 py-2.5 text-sm font-semibold text-[var(--pill-on-forest-ink)] hover:opacity-95 transition-opacity"
+                      className="min-h-11 inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
                     >
-                      Tanya Daftar Harga Reseller via WA
+                      <span>Tanya Daftar Harga Reseller via WA</span>
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        aria-hidden="true"
+                      >
+                        <path d="M5 12h14M13 5l7 7-7 7" />
+                      </svg>
                     </motion.a>
                   ) : (
                     <MotionLink
                       href="/katalog"
                       {...pressProps}
-                      className="min-h-11 inline-flex items-center rounded-full bg-[var(--pill-on-forest-bg)] px-5 py-2.5 text-sm font-semibold text-[var(--pill-on-forest-ink)] hover:opacity-95 transition-opacity"
+                      className="min-h-11 inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
                     >
-                      Lihat Katalog &amp; Ukuran Bal 2 kg
+                      <span>Lihat Katalog &amp; Ukuran Bal 2 kg</span>
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        aria-hidden="true"
+                      >
+                        <path d="M5 12h14M13 5l7 7-7 7" />
+                      </svg>
                     </MotionLink>
                   )}
                 </div>
@@ -283,37 +312,54 @@ export function LandingExperience({ products, settings }) {
 
               <SectionReveal
                 delay={0.08}
-                className="group flex flex-col justify-between rounded-2xl border border-subtle bg-sand p-6 sm:p-8 md:col-span-5"
+                className="group flex flex-col overflow-hidden rounded-2xl border border-subtle bg-sand md:col-span-5"
               >
-                <div className="space-y-4">
-                  <div className="overflow-hidden rounded-xl border border-subtle bg-surface aspect-[4/3]">
-                    <img
-                      src={
-                        hampersProduct?.image_url ||
-                        "/images/cimoring-hampers.jpg"
-                      }
-                      alt="Paket hampers bundling Cimoring untuk hadiah dan oleh-oleh"
-                      width="600"
-                      height="450"
-                      className="h-full w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
-                    />
-                  </div>
-                  <h2 className="font-display text-2xl font-bold text-ink">
-                    {hampersProduct?.name || "Paket Hampers & Oleh-Oleh"}
-                  </h2>
-                  <p className="text-sm leading-relaxed text-muted">
-                    {hampersProduct?.description ||
-                      "Bundling pilihan varian rasa dengan kemasan rapi untuk hadiah, tamu kampus, atau hantaran musim liburan."}
-                  </p>
+                <div className="aspect-[4/3] w-full overflow-hidden bg-surface">
+                  <img
+                    src={
+                      hampersProduct?.image_url ||
+                      "/images/cimoring-hampers.jpg"
+                    }
+                    alt="Paket hampers bundling Cimoring untuk hadiah dan oleh-oleh"
+                    width="600"
+                    height="450"
+                    className="h-full w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
+                  />
                 </div>
-                <div className="mt-6">
-                  <MotionLink
-                    href="/katalog?kategori=hampers"
-                    {...pressProps}
-                    className="min-h-11 inline-flex items-center rounded-full bg-chili px-5 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
-                  >
-                    Pesan Paket Hampers
-                  </MotionLink>
+
+                <div className="flex flex-1 flex-col justify-between p-6 sm:p-7">
+                  <div>
+                    <p className="text-xs font-semibold uppercase tracking-[0.06em] text-amber-ink">
+                      Oleh-Oleh &amp; Hantaran
+                    </p>
+                    <h2 className="mt-1.5 font-display text-2xl font-bold leading-snug text-ink">
+                      {hampersProduct?.name || "Paket Hampers & Oleh-Oleh"}
+                    </h2>
+                    <p className="mt-2 text-sm leading-relaxed text-muted">
+                      {hampersProduct?.description ||
+                        "Bundling pilihan varian rasa dengan kemasan rapi untuk hadiah, tamu kampus, atau hantaran musim liburan."}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 border-t border-subtle pt-4">
+                    {hampersVariant && (
+                      <div className="mb-4 flex items-baseline justify-between gap-2">
+                        <span className="text-xs font-medium text-muted">
+                          {hampersVariant.size_label}
+                        </span>
+                        <span className="text-lg font-bold text-ink tabular-nums">
+                          {formatRupiah(hampersVariant.sell_price)}
+                        </span>
+                      </div>
+                    )}
+                    <MotionLink
+                      href="/katalog?kategori=hampers"
+                      {...pressProps}
+                      className="min-h-11 inline-flex w-full items-center justify-center rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors sm:w-auto"
+                    >
+                      Pesan Paket Hampers
+                    </MotionLink>
+                  </div>
                 </div>
               </SectionReveal>
             </div>

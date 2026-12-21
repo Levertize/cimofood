@@ -4,57 +4,48 @@ import { useCallback, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   BLUR,
+  EASE,
   SPRING,
   TRANSITION,
-  getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
+import { SectionBackdrop } from "./motion/SectionBackdrop";
 
 const ORDER_BEATS = [
   {
     id: 0,
-    tabLabel: "01 Pilih",
-    stepTag: "Tahap 01",
+    num: "01",
     title: "Pilih Varian & Ukuran",
-    desc: "Pilih rasa Cimoring dan ukuran (200 g, 250 g, 500 g, atau bal 2 kg), lalu pilih pengantaran COD area dekat atau luar kota via Shopee.",
-    highlightLabel: "Pilihan jalur antar",
-    highlightText: "COD Purwokerto & sekitarnya, atau luar kota via Shopee.",
+    desc: "Pilih rasa Cimoring favorit dan ukuran kemasan sesuai kebutuhan, lalu tentukan COD area dekat atau pengiriman luar kota via Shopee.",
+    note: "Tersedia 200\u00A0g, 250\u00A0g, 500\u00A0g, hingga bal\u00A02\u00A0kg.",
   },
   {
     id: 1,
-    tabLabel: "02 Konfirmasi",
-    stepTag: "Tahap 02",
+    num: "02",
     title: "Tanya Stok & Tercatat Pending",
-    desc: "Konfirmasi pesanan langsung masuk antrean Pending admin dan membuka chat WhatsApp otomatis menanyakan ketersediaan produk.",
-    highlightLabel: "Pencatatan otomatis",
-    highlightText: "Kode pesanan langsung tersimpan dan bisa dicek statusnya.",
+    desc: "Saat kamu konfirmasi, pesanan langsung masuk antrean Pending admin dan membuka chat WhatsApp otomatis untuk memastikan ketersediaan stok.",
+    note: "Kode pesanan langsung tersimpan dan bisa dipantau.",
   },
   {
     id: 2,
-    tabLabel: "03 Bayar",
-    stepTag: "Tahap 03",
+    num: "03",
     title: "Bayar QRIS atau COD Dekat",
-    desc: "Area Purwokerto & sekitarnya bisa bayar COD atau scan QRIS TOKO ANDREAS. Pesanan luar kota dibayar dulu sebelum dibelikan lewat Shopee.",
-    highlightLabel: "Metode pembayaran resmi",
-    highlightText: "QRIS TOKO ANDREAS (NMID terdaftar) atau bayar di tempat.",
+    desc: "Pembayaran dilakukan setelah stok dikonfirmasi admin. Area Purwokerto bisa bayar COD, sedangkan luar kota dibayar dulu sebelum dibelikan lewat Shopee.",
+    note: "QRIS resmi TOKO ANDREAS atau bayar di tempat saat COD.",
   },
   {
     id: 3,
-    tabLabel: "04 Packing",
-    stepTag: "Tahap 04",
+    num: "04",
     title: "Ambil Barang Segar & Packing SOP",
-    desc: "Tim mengambil produk langsung dari Cimoring setelah pembayaran terverifikasi, lalu mengemas sesuai SOP 4 lapis.",
-    highlightLabel: "Standar kemasan aman",
-    highlightText: "Sealer, apit kardus, kardus melingkar, bubble wrap (Rp2.000).",
+    desc: "Setelah bayar terverifikasi, tim mengambil produk segar langsung dari rumah produksi lalu mengemasnya dengan empat lapis pelindung.",
+    note: "Biaya packing Rp2.000/pesanan termasuk foto bukti kirim.",
   },
   {
     id: 4,
-    tabLabel: "05 Kirim",
-    stepTag: "Tahap 05",
+    num: "05",
     title: "Antar COD atau Kirim via Shopee",
-    desc: "Pesanan dekat diantar COD langsung, sedangkan luar kota atau luar provinsi kami belikan dan kirimkan lewat Shopee dengan resi yang bisa dipantau.",
-    highlightLabel: "Pantau pengiriman",
-    highlightText: "Status dan nomor resi diperbarui admin di halaman Cek Pesanan.",
+    desc: "Pesanan dekat diantar COD sesuai kesepakatan di WhatsApp, sedangkan luar kota atau luar provinsi dikirim lewat ekspedisi Shopee.",
+    note: "Status pengiriman dan nomor resi diperbarui di Cek Pesanan.",
   },
 ];
 
@@ -669,6 +660,7 @@ function StageMock({ beatId, reduceMotion }) {
 }
 
 export function OrderFlowStage() {
+  const sectionRef = useRef(null);
   const tabRefs = useRef([]);
   const lastBeatRef = useRef(0);
   const reduceMotion = useSafeReducedMotion();
@@ -692,8 +684,12 @@ export function OrderFlowStage() {
   function handleTabKeyDown(e, currentIdx) {
     const total = ORDER_BEATS.length;
     let nextIdx = null;
-    if (e.key === "ArrowRight") nextIdx = (currentIdx + 1) % total;
-    if (e.key === "ArrowLeft") nextIdx = (currentIdx - 1 + total) % total;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      nextIdx = (currentIdx + 1) % total;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      nextIdx = (currentIdx - 1 + total) % total;
+    }
     if (e.key === "Home") nextIdx = 0;
     if (e.key === "End") nextIdx = total - 1;
     if (nextIdx === null) return;
@@ -703,185 +699,180 @@ export function OrderFlowStage() {
   }
 
   const currentBeat = ORDER_BEATS[activeBeat];
-  const pressProps = getPressProps(reduceMotion);
 
   return (
     <section
+      ref={sectionRef}
       id="alur-pemesanan"
       aria-labelledby="alur-heading"
-      className="bg-[var(--bg-forest-band)] py-12 text-[var(--ink-on-forest)] sm:py-14 lg:py-16"
+      className="relative overflow-hidden bg-[var(--bg-forest-band)] py-12 text-[var(--ink-on-forest)] sm:py-14 lg:py-16"
     >
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-        <div className="mb-5 flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-          <div className="max-w-xl">
-            <h2
-              id="alur-heading"
-              className="font-display text-3xl font-bold tracking-[-0.02em] text-[var(--ink-on-forest)] text-balance sm:text-4xl"
-            >
-              Alur Pemesanan Tanpa Risiko Stok Kosong
-            </h2>
-            <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-on-forest-muted)] sm:text-base">
-              Pembeli cukup tanya stok lewat WhatsApp dulu sebelum bayar. Area
-              dekat bisa COD, sementara luar kota diproses lewat Shopee.
-            </p>
-          </div>
+      <SectionBackdrop targetRef={sectionRef} variant="order" />
+      <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6">
+        <div className="mb-8 max-w-2xl lg:mb-10">
+          <h2
+            id="alur-heading"
+            className="font-display text-3xl font-bold tracking-[-0.02em] text-[var(--ink-on-forest)] text-balance sm:text-4xl"
+          >
+            Alur Pemesanan Tanpa Risiko Stok Kosong
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-[var(--ink-on-forest-muted)] sm:text-base">
+            Pembeli cukup tanya stok lewat WhatsApp dulu sebelum bayar. Area
+            dekat bisa COD, sementara luar kota diproses lewat Shopee.
+          </p>
+        </div>
 
+        <div className="grid items-start gap-8 md:grid-cols-12 md:items-center lg:gap-12">
           <div
-            className="flex flex-wrap gap-1.5 md:shrink-0"
+            className="divide-y divide-[var(--border-on-forest)] border-y border-[var(--border-on-forest)] md:col-span-5"
             role="tablist"
+            aria-orientation="vertical"
             aria-label="Pilih tahap alur pemesanan"
           >
-            {ORDER_BEATS.map((b) => {
-              const active = activeBeat === b.id;
+            {ORDER_BEATS.map((beat) => {
+              const active = activeBeat === beat.id;
               return (
-                <motion.button
-                  key={b.id}
-                  ref={(el) => {
-                    tabRefs.current[b.id] = el;
-                  }}
-                  id={`alur-tab-${b.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls={`alur-panel-${b.id}`}
-                  tabIndex={active ? 0 : -1}
-                  onClick={() => handleSelectBeat(b.id)}
-                  onKeyDown={(e) => handleTabKeyDown(e, b.id)}
-                  {...pressProps}
-                  className={`relative min-h-11 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
-                    active
-                      ? "border-[var(--pill-on-forest-bg)] text-[var(--pill-on-forest-ink)]"
-                      : "border-[var(--border-on-forest)] bg-[var(--surface-on-forest)] text-[var(--ink-on-forest)] hover:bg-[var(--surface-on-forest-hover)]"
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="order-active-tab"
-                      transition={SPRING.selection}
-                      className="absolute inset-0 rounded-full bg-[var(--pill-on-forest-bg)]"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <span className="relative z-10">{b.tabLabel}</span>
-                </motion.button>
+                <div key={beat.id} className="relative overflow-hidden">
+                  <AnimatePresence initial={false}>
+                    {active && (
+                      <motion.span
+                        key={`rail-${beat.id}`}
+                        initial={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { scaleY: 0, opacity: 0 }
+                        }
+                        animate={{ scaleY: 1, opacity: 1 }}
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { scaleY: 0, opacity: 0 }
+                        }
+                        transition={{ duration: 0.24, ease: EASE.out }}
+                        style={{ transformOrigin: "top" }}
+                        className="absolute bottom-3.5 left-0 top-3.5 w-[3px] rounded-full bg-[var(--ink-on-forest-accent)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </AnimatePresence>
+
+                  <button
+                    ref={(el) => {
+                      tabRefs.current[beat.id] = el;
+                    }}
+                    id={`alur-tab-${beat.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`alur-panel-${beat.id}`}
+                    tabIndex={active ? 0 : -1}
+                    onClick={() => handleSelectBeat(beat.id)}
+                    onKeyDown={(e) => handleTabKeyDown(e, beat.id)}
+                    className="group flex min-h-12 w-full items-baseline gap-3.5 rounded-lg py-4 pl-4 pr-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--ink-on-forest-accent)]"
+                  >
+                    <span
+                      className={`w-6 shrink-0 text-xs font-semibold tabular-nums transition-colors ${
+                        active
+                          ? "text-[var(--ink-on-forest-accent)]"
+                          : "text-[var(--ink-on-forest-muted)] group-hover:text-[var(--ink-on-forest)]"
+                      }`}
+                    >
+                      {beat.num}
+                    </span>
+                    <span
+                      className={`font-display text-lg font-bold leading-snug tracking-[-0.01em] transition-colors sm:text-xl ${
+                        active
+                          ? "text-[var(--ink-on-forest)]"
+                          : "text-[var(--ink-on-forest-muted)] group-hover:text-[var(--ink-on-forest)]"
+                      }`}
+                    >
+                      {beat.title}
+                    </span>
+                  </button>
+
+                  <AnimatePresence initial={false}>
+                    {active && (
+                      <motion.div
+                        key={`desc-${beat.id}`}
+                        initial={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, height: 0 }
+                        }
+                        animate={
+                          reduceMotion
+                            ? { opacity: 1 }
+                            : { opacity: 1, height: "auto" }
+                        }
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, height: 0 }
+                        }
+                        transition={TRANSITION.panelIn}
+                        className="overflow-hidden"
+                      >
+                        <div className="pb-5 pl-[54px] pr-2">
+                          <p className="text-sm leading-relaxed text-[var(--ink-on-forest-muted)]">
+                            {beat.desc}
+                          </p>
+                          <p className="mt-2.5 text-xs font-medium text-[var(--ink-on-forest-accent)]">
+                            {beat.note}
+                          </p>
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               );
             })}
           </div>
-        </div>
 
-        <div
-          className="mb-7 h-1 w-full overflow-hidden rounded-full bg-[var(--surface-on-forest)]"
-          aria-hidden="true"
-        >
-          <motion.div
-            className="h-full w-full origin-left bg-[var(--ink-on-forest-accent)]"
-            animate={{ scaleX: (activeBeat + 1) / ORDER_BEATS.length }}
-            transition={SPRING.selection}
-          />
-        </div>
-
-        <div
-          id={`alur-panel-${currentBeat.id}`}
-          role="tabpanel"
-          aria-labelledby={`alur-tab-${currentBeat.id}`}
-          className="overflow-x-clip"
-        >
-          <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-            <motion.article
-              key={currentBeat.id}
-              custom={direction}
-              initial={
-                reduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, x: direction * 20, filter: BLUR.panel }
-              }
-              animate={
-                reduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 1, x: 0, filter: "blur(0px)" }
-              }
-              exit={
-                reduceMotion
-                  ? { opacity: 0, transition: TRANSITION.panelOut }
-                  : {
-                      opacity: 0,
-                      x: direction * -18,
-                      filter: BLUR.panel,
-                      transition: TRANSITION.panelOut,
-                    }
-              }
-              transition={TRANSITION.panelIn}
-              className="grid items-stretch gap-6 md:grid-cols-12 lg:gap-8"
-            >
-              <div className="flex flex-col justify-between gap-6 rounded-2xl border border-[var(--border-on-forest)] bg-[var(--surface-on-forest)] p-6 sm:p-7 md:col-span-5">
-                <div className="space-y-4">
-                  <p className="text-xs font-bold text-[var(--ink-on-forest-accent)] tabular-nums">
-                    {currentBeat.stepTag} dari 05
-                  </p>
-                  <h3 className="font-display text-2xl font-bold leading-tight tracking-[-0.015em] text-[var(--ink-on-forest)] text-balance sm:text-3xl">
-                    {currentBeat.title}
-                  </h3>
-                  <motion.div
-                    initial={reduceMotion ? false : { scaleX: 0 }}
-                    animate={{ scaleX: 1 }}
-                    transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1] }}
-                    className="h-[3px] w-16 origin-left rounded-full bg-[var(--ink-on-forest-accent)]"
-                    aria-hidden="true"
-                  />
-                  <p className="text-sm leading-relaxed text-[var(--ink-on-forest-muted)] sm:text-base">
-                    {currentBeat.desc}
-                  </p>
-
-                  <div className="rounded-xl border border-[var(--border-on-forest)] bg-[var(--bg-forest-band)] p-3.5">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--ink-on-forest-accent)]">
-                      {currentBeat.highlightLabel}
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--ink-on-forest)] sm:text-sm">
-                      {currentBeat.highlightText}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-on-forest)] pt-4">
-                  <div className="flex items-center gap-2">
-                    <motion.button
-                      type="button"
-                      disabled={activeBeat === 0}
-                      onClick={() => handleSelectBeat(activeBeat - 1)}
-                      {...getPressProps(reduceMotion, activeBeat === 0)}
-                      className="min-h-11 rounded-md border border-[var(--border-on-forest)] bg-[var(--bg-forest-band)] px-3.5 text-xs font-semibold text-[var(--ink-on-forest)] hover:bg-[var(--surface-on-forest-hover)] transition-colors disabled:border-dashed disabled:text-[var(--ink-on-forest-muted)]"
-                    >
-                      Sebelumnya
-                    </motion.button>
-                    <motion.button
-                      type="button"
-                      disabled={activeBeat === ORDER_BEATS.length - 1}
-                      onClick={() => handleSelectBeat(activeBeat + 1)}
-                      {...getPressProps(
-                        reduceMotion,
-                        activeBeat === ORDER_BEATS.length - 1
-                      )}
-                      className="min-h-11 rounded-md border border-[var(--pill-on-forest-bg)] bg-[var(--pill-on-forest-bg)] px-3.5 text-xs font-semibold text-[var(--pill-on-forest-ink)] hover:opacity-95 transition-opacity disabled:border-dashed disabled:border-[var(--border-on-forest)] disabled:bg-transparent disabled:text-[var(--ink-on-forest-muted)]"
-                    >
-                      Tahap Berikutnya
-                    </motion.button>
-                  </div>
-                  <span className="text-xs font-semibold text-[var(--ink-on-forest-muted)] tabular-nums">
-                    0{activeBeat + 1} / 05
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex md:col-span-7">
-                <div className="flex w-full min-h-[340px] flex-col justify-center rounded-2xl border border-[var(--border-on-forest)] bg-surface p-6 text-ink shadow-[0_16px_38px_rgba(0,0,0,0.18)] sm:min-h-[370px] sm:p-8">
+          <div
+            id={`alur-panel-${currentBeat.id}`}
+            role="tabpanel"
+            aria-labelledby={`alur-tab-${currentBeat.id}`}
+            className="overflow-x-clip md:col-span-7"
+          >
+            <div className="flex min-h-[360px] w-full flex-col justify-center rounded-2xl border border-[var(--border-on-forest)] bg-surface p-6 text-ink shadow-[0_18px_42px_rgba(0,0,0,0.2)] sm:min-h-[390px] sm:p-8">
+              <AnimatePresence
+                mode="popLayout"
+                initial={false}
+                custom={direction}
+              >
+                <motion.div
+                  key={currentBeat.id}
+                  custom={direction}
+                  initial={
+                    reduceMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, x: direction * 20, filter: BLUR.panel }
+                  }
+                  animate={
+                    reduceMotion
+                      ? { opacity: 1 }
+                      : { opacity: 1, x: 0, filter: "blur(0px)" }
+                  }
+                  exit={
+                    reduceMotion
+                      ? { opacity: 0, transition: TRANSITION.panelOut }
+                      : {
+                          opacity: 0,
+                          x: direction * -18,
+                          filter: BLUR.panel,
+                          transition: TRANSITION.panelOut,
+                        }
+                  }
+                  transition={TRANSITION.panelIn}
+                >
                   <StageMock
                     beatId={currentBeat.id}
                     reduceMotion={reduceMotion}
                   />
-                </div>
-              </div>
-            </motion.article>
-          </AnimatePresence>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
         </div>
       </div>
     </section>

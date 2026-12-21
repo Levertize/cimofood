@@ -50,6 +50,10 @@
   --surface-on-forest-hover: #2f6c56;
   --pill-on-forest-bg: #faf8f4;
   --pill-on-forest-ink: #171614;
+  --motif-stroke-canvas: #a89984;
+  --motif-accent-canvas: #c83e2b;
+  --motif-stroke-forest: #d9ece3;
+  --motif-accent-forest: #fde68a;
 }
 
 html[data-theme="dark"] {
@@ -103,6 +107,10 @@ html[data-theme="dark"] {
   --surface-on-forest-hover: #265242;
   --pill-on-forest-bg: #f5f2eb;
   --pill-on-forest-ink: #121110;
+  --motif-stroke-canvas: #8c8172;
+  --motif-accent-canvas: #e06c58;
+  --motif-stroke-forest: #c9dfd4;
+  --motif-accent-forest: #fde68a;
 }
 
 html[data-theme="dark"] .text-forest {

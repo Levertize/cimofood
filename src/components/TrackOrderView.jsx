@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
+import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { toast } from "sonner";
 import {
   DEFAULT_QRIS_IMAGE_URL,
-  getOrderFlowStepIndex,
-  ORDER_FLOW_STEPS,
   ORDER_STATUS_META,
 } from "@/lib/constants";
 import {
@@ -13,11 +14,18 @@ import {
   normalizeWhatsapp,
 } from "@/lib/pricing";
 import {
+  TRANSITION,
+  getPressProps,
+  useSafeReducedMotion,
+} from "@/lib/motion-tokens";
+import {
   removeRecentOrder,
   syncRecentOrderStatuses,
   upsertRecentOrder,
   useRecentOrders,
 } from "@/lib/recent-orders";
+import { OrderProgressTracker } from "./motion/OrderProgressTracker";
+import { SlidingRupiah } from "./motion/MotionPrimitives";
 
 export function TrackOrderView({
   initialCode = "",
@@ -26,6 +34,12 @@ export function TrackOrderView({
   initialError = "",
 }) {
   const recentOrders = useRecentOrders();
+  const reduceMotion = useSafeReducedMotion();
+  const pressProps = getPressProps(reduceMotion);
+  const [recentGridRef] = useAutoAnimate({
+    duration: 220,
+    easing: "ease-out",
+  });
   const [code, setCode] = useState(initialCode);
   const [wa, setWa] = useState(initialWa);
   const [loading, setLoading] = useState(false);
@@ -40,9 +54,22 @@ export function TrackOrderView({
   const [confirmingReceipt, setConfirmingReceipt] = useState(false);
   const [receiptMsg, setReceiptMsg] = useState("");
   const [receiptErr, setReceiptErr] = useState("");
+  const [copiedField, setCopiedField] = useState("");
 
   const proofInputRef = useRef(null);
   const syncedListRef = useRef(false);
+
+  async function handleCopyValue(text, fieldKey, label) {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(fieldKey);
+      toast.success(`${label} tersalin`);
+      window.setTimeout(() => setCopiedField(""), 1800);
+    } catch {
+      toast.error(`Gagal menyalin ${label.toLowerCase()}.`);
+    }
+  }
 
   useEffect(() => {
     if (initialResult?.order) {
@@ -80,6 +107,7 @@ export function TrackOrderView({
     } catch (err) {
       setResult(null);
       setError(err.message);
+      toast.error(err.message || "Pesanan tidak ditemukan.");
     } finally {
       setLoading(false);
     }
@@ -118,8 +146,12 @@ export function TrackOrderView({
       setUploadMsg(
         "Bukti pembayaran tersimpan. Admin akan mengecek dan memperbarui status pesanan."
       );
+      toast.success("Bukti pembayaran tersimpan", {
+        description: "Admin akan mengecek dan memperbarui status pesanan.",
+      });
     } catch (err) {
       setUploadErr(err.message);
+      toast.error(err.message || "Gagal mengunggah bukti pembayaran.");
     } finally {
       setUploading(false);
     }
@@ -150,8 +182,10 @@ export function TrackOrderView({
       setReceiptMsg(
         "Terima kasih! Pesanan ditandai Selesai diterima dengan baik."
       );
+      toast.success("Pesanan ditandai selesai diterima");
     } catch (err) {
       setReceiptErr(err.message);
+      toast.error(err.message || "Gagal mengonfirmasi penerimaan pesanan.");
     } finally {
       setConfirmingReceipt(false);
     }
@@ -168,7 +202,6 @@ export function TrackOrderView({
       }
     : null;
 
-  const currentStepIdx = order ? getOrderFlowStepIndex(order.status) : -1;
   const isInProgress =
     order && !["selesai", "dibatalkan"].includes(order.status);
   const canConfirmReceipt =
@@ -176,16 +209,53 @@ export function TrackOrderView({
   const isOutOfTown = order?.courier === "Luar Kota via Shopee";
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 space-y-8">
-      <div>
-        <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">
-          Cek Pesanan &amp; Pembayaran QRIS
-        </h1>
-        <p className="mt-2 text-sm text-muted sm:text-base">
-          Pantau status pesanan CimoFood kamu, scan QRIS resmi TOKO ANDREAS
-          setelah dikonfirmasi di WhatsApp, atau cek resi kiriman luar kota.
-        </p>
+    <div className="relative overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-24 -top-10 w-[280px] opacity-25 select-none sm:-right-14 sm:w-[340px]"
+      >
+        <svg viewBox="0 0 320 320" fill="none" className="h-auto w-full">
+          <path
+            d="M58 148 C46 92, 102 44, 166 48 C230 52, 276 96, 268 158 C260 220, 206 266, 138 258 C84 252, 68 196, 58 148 Z"
+            stroke="var(--motif-stroke-canvas)"
+            strokeWidth="1.4"
+          />
+          <path
+            d="M84 150 C78 108, 120 74, 168 78 C214 82, 244 114, 238 158 C232 202, 192 232, 144 226 C106 222, 90 184, 84 150 Z"
+            stroke="var(--motif-stroke-canvas)"
+            strokeWidth="1.1"
+            strokeDasharray="6 6"
+          />
+          <circle
+            cx="154"
+            cy="144"
+            r="2.4"
+            fill="var(--motif-accent-canvas)"
+            fillOpacity="0.55"
+          />
+          <circle
+            cx="186"
+            cy="158"
+            r="2"
+            fill="var(--motif-accent-canvas)"
+            fillOpacity="0.45"
+          />
+        </svg>
       </div>
+
+      <div className="relative z-10 mx-auto max-w-4xl px-4 py-10 sm:px-6 space-y-8">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-forest">
+            Pelacakan &amp; Pembayaran
+          </p>
+          <h1 className="mt-1.5 font-display text-3xl font-bold tracking-[-0.02em] text-ink sm:text-4xl">
+            Cek Pesanan &amp; Pembayaran QRIS
+          </h1>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
+            Pantau status pesanan CimoFood kamu, scan QRIS resmi TOKO ANDREAS
+            setelah dikonfirmasi di WhatsApp, atau cek resi kiriman luar kota.
+          </p>
+        </div>
 
       {recentOrders.length > 0 && (
         <section className="rounded-2xl border border-subtle bg-surface p-5 space-y-3">
@@ -199,7 +269,10 @@ export function TrackOrderView({
             </p>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div
+            ref={recentGridRef}
+            className="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+          >
             {recentOrders.map((item) => {
               const meta = ORDER_STATUS_META[item.status] || {
                 shortLabel: item.status,
@@ -211,10 +284,10 @@ export function TrackOrderView({
               return (
                 <div
                   key={item.orderCode}
-                  className={`flex min-w-0 w-full items-center justify-between gap-2 rounded-xl border p-3.5 transition-colors ${
+                  className={`flex min-w-0 w-full items-center justify-between gap-2 rounded-xl border p-3.5 transition-[transform,border-color,background-color] duration-200 [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-0.5 ${
                     isSelected
                       ? "border-forest bg-sand ring-1 ring-forest"
-                      : "border-subtle bg-canvas"
+                      : "border-subtle bg-canvas hover:border-control"
                   }`}
                 >
                   <button
@@ -246,14 +319,18 @@ export function TrackOrderView({
                     </p>
                   </button>
 
-                  <button
+                  <motion.button
                     type="button"
-                    onClick={() => removeRecentOrder(item.orderCode)}
+                    onClick={() => {
+                      removeRecentOrder(item.orderCode);
+                      toast(`Kode ${item.orderCode} dihapus dari perangkat ini`);
+                    }}
                     aria-label={`Hapus ${item.orderCode} dari daftar`}
-                    className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover"
+                    {...pressProps}
+                    className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover transition-colors"
                   >
                     Hapus
-                  </button>
+                  </motion.button>
                 </div>
               );
             })}
@@ -302,13 +379,14 @@ export function TrackOrderView({
         </div>
 
         <div className="sm:col-span-3">
-          <button
+          <motion.button
             type="submit"
             disabled={loading}
-            className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+            {...getPressProps(reduceMotion, loading)}
+            className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
           >
             {loading ? "Mencari..." : "Cek Pesanan"}
-          </button>
+          </motion.button>
         </div>
       </form>
 
@@ -368,21 +446,47 @@ export function TrackOrderView({
       )}
 
       {order && (
-        <div className="space-y-6">
-          <section className="rounded-2xl border border-subtle bg-surface p-6 space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-subtle pb-4">
+        <motion.div
+          key={order.order_code}
+          initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={TRANSITION.reveal}
+          className="space-y-6"
+        >
+          <section className="rounded-2xl border border-subtle bg-surface p-6 sm:p-7 space-y-6">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-subtle pb-5">
               <div>
-                <p className="text-xs font-semibold text-muted">Kode Pesanan</p>
-                <h2 className="font-display text-2xl font-bold text-ink tabular-nums">
-                  {order.order_code}
-                </h2>
-                <p className="mt-1 text-sm text-muted">
-                  Penerima: {order.customer_name} |{" "}
+                <p className="text-xs font-semibold uppercase tracking-[0.06em] text-muted">
+                  Kode Pesanan
+                </p>
+                <div className="mt-1 flex flex-wrap items-center gap-2.5">
+                  <h2 className="font-display text-2xl font-bold tracking-[-0.01em] text-ink tabular-nums sm:text-3xl">
+                    {order.order_code}
+                  </h2>
+                  <motion.button
+                    type="button"
+                    onClick={() =>
+                      handleCopyValue(
+                        order.order_code,
+                        "code",
+                        "Kode pesanan"
+                      )
+                    }
+                    {...pressProps}
+                    className="min-h-10 inline-flex items-center gap-1.5 rounded-full border border-control bg-canvas px-3.5 text-xs font-semibold text-ink hover:bg-sand transition-colors"
+                  >
+                    <span>
+                      {copiedField === "code" ? "Tersalin" : "Salin Kode"}
+                    </span>
+                  </motion.button>
+                </div>
+                <p className="mt-1.5 text-sm text-muted">
+                  Penerima: <span className="font-medium text-ink">{order.customer_name}</span> ·{" "}
                   {getCourierLabel(order.courier)}
                 </p>
               </div>
               <span
-                className={`rounded-full px-3.5 py-1.5 text-xs font-semibold ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold ${
                   statusMeta.tone === "green"
                     ? "bg-forest text-white"
                     : statusMeta.tone === "red"
@@ -394,31 +498,10 @@ export function TrackOrderView({
               </span>
             </div>
 
-            {order.status !== "dibatalkan" && (
-              <div>
-                <p className="mb-3 text-xs font-semibold text-ink">
-                  Progres Pesanan
-                </p>
-                <ol className="grid gap-2 sm:grid-cols-3">
-                  {ORDER_FLOW_STEPS.map((stepKey, idx) => {
-                    const reached = idx <= currentStepIdx;
-                    return (
-                      <li
-                        key={stepKey}
-                        className={`rounded-lg border px-3 py-2.5 text-xs ${
-                          reached
-                            ? "border-forest bg-sand font-semibold text-ink"
-                            : "border-subtle bg-canvas text-muted"
-                        }`}
-                      >
-                        <span className="mr-1 tabular-nums">{idx + 1}.</span>
-                        {ORDER_STATUS_META[stepKey].shortLabel}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </div>
-            )}
+            <OrderProgressTracker
+              status={order.status}
+              isOutOfTown={isOutOfTown}
+            />
 
             {canConfirmReceipt && (
               <div className="rounded-2xl border border-forest bg-sand p-5 space-y-3">
@@ -442,16 +525,17 @@ export function TrackOrderView({
                   </p>
                 )}
 
-                <button
+                <motion.button
                   type="button"
                   onClick={handleConfirmReceipt}
                   disabled={confirmingReceipt}
-                  className="min-h-11 rounded-full bg-forest px-6 py-2.5 text-sm font-semibold text-white hover:opacity-95 disabled:opacity-60"
+                  {...getPressProps(reduceMotion, confirmingReceipt)}
+                  className="min-h-11 rounded-full bg-forest px-6 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition-opacity disabled:opacity-60"
                 >
                   {confirmingReceipt
                     ? "Menyimpan Konfirmasi..."
                     : "Pesanan Sudah Diterima (Selesai)"}
-                </button>
+                </motion.button>
               </div>
             )}
 
@@ -465,13 +549,29 @@ export function TrackOrderView({
             )}
 
             {order.tracking_number && (
-              <div className="rounded-xl border border-forest bg-sand p-4">
-                <p className="text-xs font-semibold text-forest">
-                  Nomor Resi / Referensi Pengiriman ({getCourierLabel(order.courier)})
-                </p>
-                <p className="mt-1 font-display text-2xl font-bold text-ink tabular-nums">
-                  {order.tracking_number}
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-forest bg-sand p-4">
+                <div>
+                  <p className="text-xs font-semibold text-forest">
+                    Nomor Resi / Referensi Pengiriman ({getCourierLabel(order.courier)})
+                  </p>
+                  <p className="mt-1 font-display text-2xl font-bold text-ink tabular-nums">
+                    {order.tracking_number}
+                  </p>
+                </div>
+                <motion.button
+                  type="button"
+                  onClick={() =>
+                    handleCopyValue(
+                      order.tracking_number,
+                      "resi",
+                      "Nomor resi"
+                    )
+                  }
+                  {...pressProps}
+                  className="min-h-10 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas transition-colors"
+                >
+                  {copiedField === "resi" ? "Tersalin" : "Salin Resi"}
+                </motion.button>
               </div>
             )}
 
@@ -554,8 +654,8 @@ export function TrackOrderView({
                 </div>
                 <div className="flex justify-between border-t border-subtle pt-2.5 text-base">
                   <dt className="font-bold text-ink">Total Tagihan</dt>
-                  <dd className="font-bold text-ink tabular-nums">
-                    {formatRupiah(order.total_amount)}
+                  <dd className="font-bold text-ink">
+                    <SlidingRupiah amount={order.total_amount} />
                   </dd>
                 </div>
               </dl>
@@ -691,22 +791,24 @@ export function TrackOrderView({
                   />
                 </div>
 
-                <button
+                <motion.button
                   type="submit"
                   disabled={uploading || !proofFile}
-                  className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+                  {...getPressProps(reduceMotion, uploading || !proofFile)}
+                  className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
                 >
                   {uploading
                     ? "Mengunggah Bukti..."
                     : order.payment_proof_url
                     ? "Ganti Bukti Pembayaran"
                     : "Kirim Bukti Pembayaran"}
-                </button>
+                </motion.button>
               </form>
             </section>
           )}
-        </div>
+        </motion.div>
       )}
+      </div>
     </div>
   );
 }

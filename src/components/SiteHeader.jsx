@@ -3,7 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { ORDER_STATUS_META } from "@/lib/constants";
+import {
+  EASE,
+  SPRING,
+  getPressProps,
+  useSafeReducedMotion,
+} from "@/lib/motion-tokens";
 import {
   syncRecentOrderStatuses,
   useRecentOrders,
@@ -19,7 +26,9 @@ const NAV_ITEMS = [
 
 export function SiteHeader() {
   const pathname = usePathname();
-  const { totalCount, setDrawerOpen } = useCart();
+  const { totalCount, cartPulse, setDrawerOpen } = useCart();
+  const reduceMotion = useSafeReducedMotion();
+  const pressProps = getPressProps(reduceMotion);
   const recentOrders = useRecentOrders();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const syncedOnceRef = useRef(false);
@@ -78,13 +87,15 @@ export function SiteHeader() {
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <ThemeToggle />
 
-          <button
+          <motion.button
             type="button"
             onClick={() => setDrawerOpen(true)}
             aria-label={`Buka keranjang belanja, ${totalCount} item`}
-            className="min-h-11 inline-flex items-center gap-1 rounded-full border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand sm:gap-2 sm:px-4 sm:text-sm"
+            {...pressProps}
+            className="min-h-11 inline-flex items-center gap-1 rounded-full border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:gap-2 sm:px-4 sm:text-sm"
           >
-            <svg
+            <motion.svg
+              key={`cart-icon-${cartPulse}`}
               width="16"
               height="16"
               viewBox="0 0 24 24"
@@ -92,61 +103,88 @@ export function SiteHeader() {
               stroke="currentColor"
               strokeWidth="2"
               aria-hidden="true"
+              initial={false}
+              animate={
+                !reduceMotion && cartPulse > 0
+                  ? { rotate: [0, -14, 10, 0] }
+                  : undefined
+              }
+              transition={{ duration: 0.36, ease: EASE.out }}
             >
               <path d="M6 6h15l-1.5 9h-12z" />
               <circle cx="9" cy="20" r="1.5" />
               <circle cx="18" cy="20" r="1.5" />
               <path d="M6 6L5 3H2" />
-            </svg>
+            </motion.svg>
             <span>Keranjang</span>
-            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1.5 py-0.5 text-xs font-bold text-white tabular-nums sm:min-w-6">
+            <motion.span
+              key={`cart-badge-${totalCount}`}
+              initial={reduceMotion ? false : { scale: 0.72 }}
+              animate={{ scale: 1 }}
+              transition={SPRING.pop}
+              className="inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1.5 py-0.5 text-xs font-bold text-white tabular-nums sm:min-w-6"
+            >
               {totalCount}
-            </span>
-          </button>
+            </motion.span>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-nav-panel"
-            className="md:hidden min-h-11 inline-flex items-center gap-1 rounded-md border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand sm:text-sm"
+            {...pressProps}
+            className="md:hidden min-h-11 inline-flex items-center gap-1 rounded-md border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
           >
             <span>{mobileMenuOpen ? "Tutup" : "Menu"}</span>
-          </button>
+          </motion.button>
         </div>
       </div>
 
-      {mobileMenuOpen && (
-        <nav
-          id="mobile-nav-panel"
-          aria-label="Navigasi mobile"
-          className="md:hidden border-t border-subtle bg-surface px-4 py-3"
-        >
-          <ul className="flex flex-col gap-1.5">
-            {NAV_ITEMS.map((item) => {
-              const active = pathname === item.href;
-              return (
-                <li key={item.href}>
-                  <Link
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`min-h-11 flex items-center justify-between rounded-md px-3 text-base font-semibold ${
-                      active ? "bg-sand text-ink" : "text-muted hover:bg-sand"
-                    }`}
-                  >
-                    <span>{item.label}</span>
-                    {item.href === "/cek-pesanan" && activeOrders.length > 0 && (
-                      <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-2 py-0.5 text-xs font-bold text-white tabular-nums">
-                        {activeOrders.length}
-                      </span>
-                    )}
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
-      )}
+      <AnimatePresence initial={false}>
+        {mobileMenuOpen && (
+          <motion.nav
+            key="mobile-nav"
+            id="mobile-nav-panel"
+            aria-label="Navigasi mobile"
+            initial={
+              reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
+            }
+            animate={
+              reduceMotion ? { opacity: 1 } : { opacity: 1, height: "auto" }
+            }
+            exit={
+              reduceMotion ? { opacity: 0 } : { opacity: 0, height: 0 }
+            }
+            transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE.out }}
+            className="overflow-hidden border-t border-subtle bg-surface md:hidden"
+          >
+            <ul className="flex flex-col gap-1.5 px-4 py-3">
+              {NAV_ITEMS.map((item) => {
+                const active = pathname === item.href;
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`min-h-11 flex items-center justify-between rounded-md px-3 text-base font-semibold ${
+                        active ? "bg-sand text-ink" : "text-muted hover:bg-sand"
+                      }`}
+                    >
+                      <span>{item.label}</span>
+                      {item.href === "/cek-pesanan" && activeOrders.length > 0 && (
+                        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-2 py-0.5 text-xs font-bold text-white tabular-nums">
+                          {activeOrders.length}
+                        </span>
+                      )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </motion.nav>
+        )}
+      </AnimatePresence>
 
       {primaryActive && primaryMeta && (
         <div className="border-t border-subtle bg-sand/90">
