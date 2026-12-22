@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { formatRupiah } from "@/lib/pricing";
 import {
@@ -13,8 +13,94 @@ import {
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 import { SlidingRupiah } from "./motion/MotionPrimitives";
+import {
+  CatalogCornerMotif,
+  EmptyCatalogIllustration,
+  HampersMiniIcon,
+} from "./motion/CatalogArt";
+import { FlavorMini, flavorLabel, getFlavorPalette } from "./FlavorArt";
 import { useCart } from "./CartProvider";
 import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
+
+function getCatalogCardLayout(idx, total) {
+  if (total === 1) {
+    return {
+      colSpan: "md:col-span-2 lg:col-span-6",
+      isSpotlight: true,
+      layoutDirection: "flex-col md:flex-row",
+      mediaSizing:
+        "aspect-[4/3] w-full md:w-[48%] md:aspect-auto md:min-h-[340px]",
+    };
+  }
+
+  if (total === 2 || total === 4) {
+    return {
+      colSpan: "md:col-span-1 lg:col-span-3",
+      isSpotlight: false,
+      layoutDirection: "flex-col",
+      mediaSizing: "aspect-[4/3] w-full",
+    };
+  }
+
+  if (total === 3) {
+    if (idx === 2) {
+      return {
+        colSpan: "md:col-span-2 lg:col-span-2",
+        isSpotlight: false,
+        layoutDirection: "flex-col md:flex-row lg:flex-col",
+        mediaSizing:
+          "aspect-[4/3] w-full md:w-[44%] md:aspect-auto md:min-h-[250px] lg:w-full lg:aspect-[4/3] lg:min-h-0",
+      };
+    }
+    return {
+      colSpan: "md:col-span-1 lg:col-span-2",
+      isSpotlight: false,
+      layoutDirection: "flex-col",
+      mediaSizing: "aspect-[4/3] w-full",
+    };
+  }
+
+  if (total === 5) {
+    if (idx === 3) {
+      return {
+        colSpan: "md:col-span-1 lg:col-span-3",
+        isSpotlight: false,
+        layoutDirection: "flex-col lg:flex-row",
+        mediaSizing:
+          "aspect-[4/3] w-full lg:w-[45%] lg:aspect-auto lg:min-h-[280px]",
+      };
+    }
+    if (idx === 4) {
+      return {
+        colSpan: "md:col-span-2 lg:col-span-3",
+        isSpotlight: false,
+        layoutDirection: "flex-col md:flex-row",
+        mediaSizing:
+          "aspect-[4/3] w-full md:w-[45%] md:aspect-auto md:min-h-[260px]",
+      };
+    }
+  }
+
+  return {
+    colSpan: "md:col-span-1 lg:col-span-2",
+    isSpotlight: false,
+    layoutDirection: "flex-col",
+    mediaSizing: "aspect-[4/3] w-full",
+  };
+}
+
+function getSizeSummaryRange(products) {
+  const varianVariants = products
+    .filter((p) => p.category === "varian")
+    .flatMap((p) => p.variants || [])
+    .filter((v) => v.weight_grams > 0)
+    .sort((a, b) => a.weight_grams - b.weight_grams);
+
+  if (varianVariants.length === 0) return "Beragam ukuran";
+  const smallest = varianVariants[0].size_label;
+  const largest = varianVariants[varianVariants.length - 1].size_label;
+  return smallest === largest ? smallest : `${smallest} s.d. ${largest}`;
+}
 
 export function CatalogView({ products, packingFee }) {
   const searchParams = useSearchParams();
@@ -36,7 +122,7 @@ export function CatalogView({ products, packingFee }) {
     return map;
   });
 
-  const { addItem, totalCount, setDrawerOpen } = useCart();
+  const { addItem, totalCount, subtotal, setDrawerOpen } = useCart();
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
   const [gridRef] = useAutoAnimate({
@@ -56,17 +142,37 @@ export function CatalogView({ products, packingFee }) {
     };
   }, []);
 
+  const counts = useMemo(() => {
+    let varian = 0;
+    let hampers = 0;
+    for (const p of products) {
+      if (p.category === "varian") varian += 1;
+      else if (p.category === "hampers") hampers += 1;
+    }
+    return {
+      semua: products.length,
+      varian,
+      hampers,
+    };
+  }, [products]);
+
+  const sizeRangeText = useMemo(() => getSizeSummaryRange(products), [products]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return products.filter((p) => {
       if (category !== "semua" && p.category !== category) return false;
       if (!q) return true;
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
+      const matchName = p.name.toLowerCase().includes(q);
+      const matchDesc = p.description.toLowerCase().includes(q);
+      const matchSize = (p.variants || []).some((v) =>
+        v.size_label.toLowerCase().includes(q)
       );
+      return matchName || matchDesc || matchSize;
     });
   }, [products, category, query]);
+
+  const hasActiveFilter = category !== "semua" || query.trim().length > 0;
 
   function handleAddToCart(product, variant) {
     if (!variant?.is_available) return;
@@ -79,335 +185,604 @@ export function CatalogView({ products, packingFee }) {
     }, 1600);
   }
 
+  function resetFilters() {
+    setQuery("");
+    setCategory("semua");
+  }
+
+  const catalogFacts = [
+    { label: "Varian rasa", value: `${counts.varian} rasa asli` },
+    { label: "Pilihan kemasan", value: sizeRangeText },
+    {
+      label: "Packing 4 lapis",
+      value: `${formatRupiah(packingFee)} / order`,
+    },
+  ];
+
+  const categoryTabs = [
+    { id: "semua", label: "Semua", count: counts.semua },
+    { id: "varian", label: "Varian Rasa", count: counts.varian },
+    { id: "hampers", label: "Paket Hampers", count: counts.hampers },
+  ];
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      <div className="flex flex-col gap-4 border-b border-subtle pb-6 md:flex-row md:items-end md:justify-between">
-        <div className="max-w-2xl">
-          <h1 className="font-display text-3xl font-bold text-ink sm:text-4xl">
-            Katalog Cimoring &amp; Hampers
-          </h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted sm:text-base">
-            Pilih varian rasa dan ukuran kemasan, lalu klik Beli Produk untuk
-            menanyakan stok lewat WhatsApp atau masukkan ke keranjang. Biaya
-            packing aman 4 lapis {formatRupiah(packingFee)} per pesanan.
-          </p>
-        </div>
+    <div className="relative overflow-x-clip">
+      <CatalogCornerMotif />
 
-        {totalCount > 0 && (
-          <motion.button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            {...pressProps}
-            className="min-h-11 self-start rounded-full bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition-opacity tabular-nums"
-          >
-            Lihat Keranjang ({totalCount} item)
-          </motion.button>
-        )}
-      </div>
+      <div className="relative z-10 mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-12">
+        <header className="flex flex-col gap-6 border-b border-subtle pb-7 md:flex-row md:items-end md:justify-between">
+          <div className="max-w-2xl">
+            <h1 className="font-display text-3xl font-bold leading-[1.1] tracking-[-0.02em] text-ink text-balance sm:text-4xl lg:text-[2.75rem]">
+              Katalog Cimoring &amp; Hampers
+            </h1>
+            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
+              Pilih varian rasa dan ukuran kemasan, cek stok langsung lewat
+              WhatsApp, atau gabung beberapa rasa di keranjang belanja.
+            </p>
 
-      <div className="mt-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div
-          role="tablist"
-          aria-label="Filter kategori produk"
-          className="flex flex-wrap gap-2"
-        >
-          {[
-            { id: "semua", label: "Semua Produk" },
-            { id: "varian", label: "Varian Rasa" },
-            { id: "hampers", label: "Paket Hampers" },
-          ].map((tab) => {
-            const active = category === tab.id;
-            return (
+            <dl className="mt-6 grid max-w-lg grid-cols-3 gap-4 border-t border-subtle pt-4">
+              {catalogFacts.map((fact, idx) => (
+                <div
+                  key={fact.label}
+                  className={idx === 0 ? "" : "border-l border-subtle pl-4"}
+                >
+                  <dt className="text-xs text-muted">{fact.label}</dt>
+                  <dd className="mt-0.5 text-sm font-semibold leading-snug text-ink tabular-nums">
+                    {fact.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          <AnimatePresence initial={false}>
+            {totalCount > 0 && (
               <motion.button
-                key={tab.id}
+                key="header-cart-trigger"
                 type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setCategory(tab.id)}
+                onClick={() => setDrawerOpen(true)}
+                initial={
+                  reduceMotion ? { opacity: 1 } : { opacity: 0, y: 8 }
+                }
+                animate={{ opacity: 1, y: 0 }}
+                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }}
+                transition={TRANSITION.swap}
                 {...pressProps}
-                className={`relative min-h-11 rounded-full border px-4 text-sm font-semibold transition-colors ${
-                  active
-                    ? "border-ink text-canvas"
-                    : "border-control bg-surface text-ink hover:bg-sand"
-                }`}
+                className="min-h-11 inline-flex shrink-0 items-center gap-3 self-start rounded-full bg-forest px-5 py-2.5 text-sm font-semibold text-white hover:opacity-95 transition-opacity md:self-end"
               >
-                {active && (
-                  <motion.span
-                    layoutId="catalog-active-tab"
-                    transition={SPRING.selection}
-                    className="absolute inset-0 rounded-full bg-ink"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">{tab.label}</span>
+                <span>Keranjang ({totalCount})</span>
+                <span
+                  aria-hidden="true"
+                  className="h-3.5 w-px bg-white/30"
+                />
+                <span className="tabular-nums">
+                  <SlidingRupiah amount={subtotal} />
+                </span>
               </motion.button>
-            );
-          })}
-        </div>
+            )}
+          </AnimatePresence>
+        </header>
 
-        <div className="w-full sm:max-w-xs">
-          <label
-            htmlFor="catalog-search"
-            className="block text-xs font-semibold text-ink"
-          >
-            Cari varian rasa
-          </label>
-          <input
-            id="catalog-search"
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Ketik pedas, balado, original..."
-            className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-surface px-3.5 text-sm text-ink placeholder:text-muted"
-          />
-        </div>
-      </div>
-
-      {filtered.length === 0 ? (
-        <div className="mt-10 rounded-2xl border border-subtle bg-surface p-8 text-center">
-          <p className="font-display text-xl font-bold text-ink">
-            Tidak ada produk yang cocok dengan pencarian &ldquo;{query}&rdquo;.
-          </p>
-          <p className="mt-2 text-sm text-muted">
-            Coba hapus kata kunci pencarian atau pilih kategori Semua Produk.
-          </p>
-          <motion.button
-            type="button"
-            onClick={() => {
-              setQuery("");
-              setCategory("semua");
-            }}
-            {...pressProps}
-            className="mt-4 min-h-11 rounded-full border border-control bg-canvas px-5 text-sm font-semibold text-ink hover:bg-sand transition-colors"
-          >
-            Tampilkan Semua Produk
-          </motion.button>
-        </div>
-      ) : (
-        <div
-          ref={gridRef}
-          className="mt-8 grid gap-6 md:grid-cols-2 lg:grid-cols-3"
+        <section
+          aria-label="Filter dan pencarian produk"
+          className="mt-7 flex flex-col gap-4 md:flex-row md:items-end md:justify-between"
         >
-          {filtered.map((product) => {
-            const variants = product.variants || [];
-            const selectedVar =
-              variants.find((v) => v.id === selectedSizes[product.id]) ||
-              variants[0];
-            const isJustAdded =
-              justAddedKey === `${product.id}-${selectedVar?.id || ""}`;
+          <LayoutGroup id="catalog-category-tabs">
+            <div
+              role="tablist"
+              aria-label="Filter kategori produk"
+              className="flex w-full items-center gap-1 rounded-xl border border-subtle bg-surface p-1.5 sm:inline-flex sm:w-auto"
+            >
+              {categoryTabs.map((tab) => {
+                const active = category === tab.id;
+                return (
+                  <motion.button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setCategory(tab.id)}
+                    {...pressProps}
+                    className={`relative min-h-11 flex-1 whitespace-nowrap rounded-lg px-2 text-xs font-semibold transition-colors sm:flex-none sm:px-4 sm:text-sm ${
+                      active ? "text-canvas" : "text-ink hover:bg-sand/70"
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="catalog-active-tab"
+                        transition={SPRING.selection}
+                        className="absolute inset-0 rounded-lg bg-ink"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center justify-center gap-1.5 sm:gap-2">
+                      <span>{tab.label}</span>
+                      <span
+                        className={`text-[11px] font-medium tabular-nums sm:text-xs ${
+                          active ? "text-canvas/75" : "text-muted"
+                        }`}
+                      >
+                        {tab.count}
+                      </span>
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
 
-            return (
-              <article
-                key={product.id}
-                className="group flex flex-col justify-between rounded-2xl border border-subtle bg-surface p-5 transition-[transform,border-color,box-shadow] duration-200 ease-out [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:border-control [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_12px_28px_rgba(23,22,20,0.08)]"
+          <div className="w-full md:max-w-xs">
+            <label
+              htmlFor="catalog-search"
+              className="block text-xs font-semibold text-muted"
+            >
+              Cari varian rasa atau ukuran
+            </label>
+            <div className="relative mt-1.5">
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
               >
-                <div>
-                  <div className="overflow-hidden rounded-xl border border-subtle bg-sand">
+                <circle cx="9" cy="9" r="6" />
+                <path d="M13.5 13.5 L17.5 17.5" />
+              </svg>
+              <input
+                id="catalog-search"
+                type="text"
+                inputMode="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Ketik pedas, balado, 500 g..."
+                className="min-h-11 w-full rounded-md border border-control bg-surface pl-10 pr-11 text-sm text-ink placeholder:text-muted"
+              />
+              <AnimatePresence initial={false}>
+                {query.length > 0 && (
+                  <motion.button
+                    key="clear-search"
+                    type="button"
+                    onClick={() => setQuery("")}
+                    aria-label="Hapus kata kunci pencarian"
+                    initial={
+                      reduceMotion
+                        ? { opacity: 1 }
+                        : { opacity: 0, scale: 0.85 }
+                    }
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={
+                      reduceMotion
+                        ? { opacity: 0 }
+                        : { opacity: 0, scale: 0.85 }
+                    }
+                    transition={TRANSITION.swap}
+                    className="absolute right-0.5 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-md text-muted hover:text-ink transition-colors"
+                  >
+                    <svg
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5"
+                    >
+                      <path d="M4 4l8 8M12 4l-8 8" />
+                    </svg>
+                  </motion.button>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+        </section>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <p className="tabular-nums">
+            Menampilkan{" "}
+            <span className="font-semibold text-ink">{filtered.length}</span>{" "}
+            dari{" "}
+            <span className="font-semibold text-ink">{products.length}</span>{" "}
+            produk
+            {query.trim() ? ` untuk "${query.trim()}"` : ""}
+          </p>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="min-h-11 px-1 font-semibold text-ink underline underline-offset-4 hover:text-chili-hover transition-colors"
+            >
+              Reset filter
+            </button>
+          )}
+        </div>
+
+        {filtered.length === 0 ? (
+          <div className="mt-6 rounded-2xl border border-subtle bg-surface px-6 py-12 text-center">
+            <EmptyCatalogIllustration />
+            <p className="mt-4 font-display text-xl font-bold text-ink sm:text-2xl">
+              {query.trim()
+                ? `Varian "${query.trim()}" belum ditemukan`
+                : "Belum ada produk pada kategori ini"}
+            </p>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
+              Coba kata kunci lain seperti pedas, balado, original, barbecue,
+              atau kembali ke semua produk yang tersedia.
+            </p>
+            <motion.button
+              type="button"
+              onClick={resetFilters}
+              {...pressProps}
+              className="mt-6 min-h-11 rounded-full bg-ink px-6 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
+            >
+              Tampilkan Semua Produk
+            </motion.button>
+          </div>
+        ) : (
+          <div
+            ref={gridRef}
+            className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-6"
+          >
+            {filtered.map((product, idx) => {
+              const variants = product.variants || [];
+              const selectedVar =
+                variants.find((v) => v.id === selectedSizes[product.id]) ||
+                variants[0];
+              const availableCount = variants.filter(
+                (v) => v.is_available
+              ).length;
+              const isJustAdded =
+                justAddedKey === `${product.id}-${selectedVar?.id || ""}`;
+              const isHampers = product.category === "hampers";
+              const palette = getFlavorPalette(product.slug);
+              const { colSpan, isSpotlight, layoutDirection, mediaSizing } =
+                getCatalogCardLayout(idx, filtered.length);
+
+              return (
+                <article
+                  key={product.id}
+                  className={`group flex h-full overflow-hidden rounded-2xl border border-subtle transition-[transform,border-color,box-shadow] duration-200 ease-out [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:border-control [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_14px_30px_rgba(23,22,20,0.08)] ${
+                    isHampers ? "bg-sand/55" : "bg-surface"
+                  } ${colSpan} ${layoutDirection}`}
+                >
+                  <div
+                    className={`relative shrink-0 overflow-hidden bg-sand ${mediaSizing}`}
+                    style={{
+                      backgroundImage: `radial-gradient(circle at 85% 15%, color-mix(in srgb, ${palette.accent} 18%, transparent), transparent 64%)`,
+                    }}
+                  >
                     <img
                       src={
                         product.image_url ||
                         "/placeholders/product-placeholder.svg"
                       }
                       alt={`Foto ${product.name}`}
-                      width="600"
-                      height="450"
-                      className="h-auto w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
+                      width="640"
+                      height="480"
+                      fetchPriority={idx === 0 ? "high" : undefined}
+                      className="h-full w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
                     />
-                  </div>
 
-                  <div className="mt-4 flex items-start justify-between gap-2">
-                    <h2 className="font-display text-xl font-bold text-ink">
-                      {product.name}
-                    </h2>
+                    <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface/95 py-1 pl-1.5 pr-2.5 text-xs font-semibold text-ink">
+                      {isHampers ? (
+                        <>
+                          <HampersMiniIcon className="h-4 w-4 shrink-0" />
+                          <span>Paket Bundling</span>
+                        </>
+                      ) : (
+                        <>
+                          <FlavorMini
+                            slug={product.slug}
+                            className="h-4 w-5 shrink-0"
+                          />
+                          <span>{flavorLabel(product.name)}</span>
+                        </>
+                      )}
+                    </div>
+
                     {selectedVar && (
                       <span
-                        className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                        className={`absolute right-3 top-3 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                           selectedVar.is_available
                             ? "bg-forest text-white"
-                            : "border border-control bg-sand text-muted"
+                            : "border border-control bg-surface/95 text-muted"
                         }`}
                       >
-                        {selectedVar.is_available ? "Tersedia" : "Habis"}
+                        {selectedVar.is_available ? "Tersedia" : "Stok Habis"}
                       </span>
                     )}
                   </div>
 
-                  <p className="mt-2 text-sm leading-relaxed text-muted">
-                    {product.description}
-                  </p>
+                  <div
+                    className={`flex flex-1 flex-col justify-between ${
+                      isSpotlight ? "p-6 sm:p-8" : "p-5"
+                    }`}
+                  >
+                    <div>
+                      <h2
+                        className={`font-display font-bold leading-snug text-ink ${
+                          isSpotlight ? "text-2xl sm:text-3xl" : "text-xl"
+                        }`}
+                      >
+                        {product.name}
+                      </h2>
 
-                  <div className="mt-4">
-                    <p className="text-xs font-semibold text-ink">
-                      Ukuran Kemasan
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {variants.map((v) => {
-                        const isSelected = v.id === selectedVar?.id;
-                        return (
+                      <p className="mt-2 text-sm leading-relaxed text-muted">
+                        {product.description}
+                      </p>
+
+                      <div className="mt-5">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="text-xs font-semibold text-ink">
+                            Ukuran Kemasan
+                          </p>
+                          <p className="text-[11px] text-muted tabular-nums">
+                            {variants.length > 1
+                              ? `${availableCount} dari ${variants.length} tersedia`
+                              : selectedVar?.weight_grams
+                              ? `Berat ${selectedVar.weight_grams} g`
+                              : ""}
+                          </p>
+                        </div>
+
+                        <LayoutGroup
+                          id={`sizes-${product.id}-${filtered.length}`}
+                        >
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            {variants.map((v) => {
+                              const isSelected = v.id === selectedVar?.id;
+                              const isUnavailable = !v.is_available;
+                              return (
+                                <motion.button
+                                  key={v.id}
+                                  type="button"
+                                  aria-pressed={isSelected}
+                                  onClick={() =>
+                                    setSelectedSizes((prev) => ({
+                                      ...prev,
+                                      [product.id]: v.id,
+                                    }))
+                                  }
+                                  {...pressProps}
+                                  className={`relative min-h-11 rounded-md border px-3 text-xs font-semibold transition-colors ${
+                                    isSelected
+                                      ? "border-ink text-canvas"
+                                      : isUnavailable
+                                      ? "border-subtle bg-canvas/70 text-muted hover:border-control"
+                                      : "border-control bg-canvas text-ink hover:bg-sand"
+                                  }`}
+                                >
+                                  {isSelected && (
+                                    <motion.span
+                                      layoutId={`size-pill-${product.id}-${filtered.length}`}
+                                      transition={SPRING.selection}
+                                      className="absolute inset-0 rounded-[5px] bg-ink"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                  <span
+                                    className={`relative z-10 tabular-nums ${
+                                      isUnavailable ? "line-through" : ""
+                                    }`}
+                                  >
+                                    {v.size_label}
+                                  </span>
+                                </motion.button>
+                              );
+                            })}
+                          </div>
+                        </LayoutGroup>
+                      </div>
+                    </div>
+
+                    {selectedVar && (
+                      <div className="mt-5 space-y-3.5 border-t border-subtle pt-4">
+                        <div>
+                          <p className="text-xs text-muted">
+                            Harga ({selectedVar.size_label})
+                          </p>
+                          <div
+                            className={`mt-0.5 font-bold text-ink ${
+                              isSpotlight ? "text-2xl" : "text-xl"
+                            }`}
+                          >
+                            <SlidingRupiah amount={selectedVar.sell_price} />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
                           <motion.button
-                            key={v.id}
                             type="button"
+                            disabled={!selectedVar.is_available}
                             onClick={() =>
-                              setSelectedSizes((prev) => ({
-                                ...prev,
-                                [product.id]: v.id,
-                              }))
+                              setQuickBuyItems([
+                                {
+                                  variantId: selectedVar.id,
+                                  productId: product.id,
+                                  productName: product.name,
+                                  imageUrl:
+                                    product.image_url ||
+                                    "/placeholders/product-placeholder.svg",
+                                  sizeLabel: selectedVar.size_label,
+                                  weightGrams: selectedVar.weight_grams,
+                                  sellPrice: selectedVar.sell_price,
+                                  quantity: 1,
+                                },
+                              ])
                             }
-                            {...pressProps}
-                            className={`min-h-11 rounded-md border px-3 text-xs font-semibold transition-colors ${
-                              isSelected
-                                ? "border-ink bg-ink text-canvas"
+                            {...getPressProps(
+                              reduceMotion,
+                              !selectedVar.is_available
+                            )}
+                            className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:bg-sand disabled:text-muted"
+                          >
+                            {selectedVar.is_available
+                              ? "Beli Produk"
+                              : "Stok Habis"}
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            disabled={!selectedVar.is_available}
+                            onClick={() =>
+                              handleAddToCart(product, selectedVar)
+                            }
+                            {...getPressProps(
+                              reduceMotion,
+                              !selectedVar.is_available
+                            )}
+                            className={`min-h-11 inline-flex items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
+                              isJustAdded
+                                ? "border-forest bg-forest text-white"
                                 : "border-control bg-canvas text-ink hover:bg-sand"
                             }`}
                           >
-                            {v.size_label}
+                            <AnimatePresence mode="wait" initial={false}>
+                              {isJustAdded ? (
+                                <motion.span
+                                  key="added"
+                                  initial={
+                                    reduceMotion
+                                      ? { opacity: 0 }
+                                      : { opacity: 0, y: 6 }
+                                  }
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={
+                                    reduceMotion
+                                      ? { opacity: 0 }
+                                      : { opacity: 0, y: -6 }
+                                  }
+                                  transition={TRANSITION.swap}
+                                  className="inline-flex items-center gap-1.5"
+                                >
+                                  <svg
+                                    viewBox="0 0 16 16"
+                                    className="h-3.5 w-3.5"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.4"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M3.5 8.5l3 3 6-7" />
+                                  </svg>
+                                  <span>Ditambahkan</span>
+                                </motion.span>
+                              ) : (
+                                <motion.span
+                                  key="add"
+                                  initial={
+                                    reduceMotion
+                                      ? { opacity: 0 }
+                                      : { opacity: 0, y: -6 }
+                                  }
+                                  animate={{ opacity: 1, y: 0 }}
+                                  exit={
+                                    reduceMotion
+                                      ? { opacity: 0 }
+                                      : { opacity: 0, y: 6 }
+                                  }
+                                  transition={TRANSITION.swap}
+                                >
+                                  + Keranjang
+                                </motion.span>
+                              )}
+                            </AnimatePresence>
                           </motion.button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
+                        </div>
 
-                {selectedVar && (
-                  <div className="mt-5 space-y-3 border-t border-subtle pt-4">
-                    <div>
-                      <p className="text-xs text-muted">
-                        Harga ({selectedVar.size_label})
-                      </p>
-                      <div className="mt-0.5 text-xl font-bold text-ink">
-                        <SlidingRupiah amount={selectedVar.sell_price} />
+                        {selectedVar.stock_note && (
+                          <p className="text-xs text-amber-ink">
+                            {selectedVar.stock_note}
+                          </p>
+                        )}
                       </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      <motion.button
-                        type="button"
-                        disabled={!selectedVar.is_available}
-                        onClick={() =>
-                          setQuickBuyItems([
-                            {
-                              variantId: selectedVar.id,
-                              productId: product.id,
-                              productName: product.name,
-                              imageUrl:
-                                product.image_url ||
-                                "/placeholders/product-placeholder.svg",
-                              sizeLabel: selectedVar.size_label,
-                              weightGrams: selectedVar.weight_grams,
-                              sellPrice: selectedVar.sell_price,
-                              quantity: 1,
-                            },
-                          ])
-                        }
-                        {...getPressProps(
-                          reduceMotion,
-                          !selectedVar.is_available
-                        )}
-                        className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:bg-sand disabled:text-muted"
-                      >
-                        {selectedVar.is_available
-                          ? "Beli Produk"
-                          : "Stok Habis"}
-                      </motion.button>
-                      <motion.button
-                        type="button"
-                        disabled={!selectedVar.is_available}
-                        onClick={() => handleAddToCart(product, selectedVar)}
-                        {...getPressProps(
-                          reduceMotion,
-                          !selectedVar.is_available
-                        )}
-                        className={`min-h-11 inline-flex items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
-                          isJustAdded
-                            ? "border-forest bg-forest text-white"
-                            : "border-control bg-canvas text-ink hover:bg-sand"
-                        }`}
-                      >
-                        <AnimatePresence mode="wait" initial={false}>
-                          {isJustAdded ? (
-                            <motion.span
-                              key="added"
-                              initial={
-                                reduceMotion
-                                  ? { opacity: 0 }
-                                  : { opacity: 0, y: 6 }
-                              }
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={
-                                reduceMotion
-                                  ? { opacity: 0 }
-                                  : { opacity: 0, y: -6 }
-                              }
-                              transition={TRANSITION.swap}
-                              className="inline-flex items-center gap-1.5"
-                            >
-                              <svg
-                                viewBox="0 0 16 16"
-                                className="h-3.5 w-3.5"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2.4"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                              >
-                                <path d="M3.5 8.5l3 3 6-7" />
-                              </svg>
-                              <span>Ditambahkan</span>
-                            </motion.span>
-                          ) : (
-                            <motion.span
-                              key="add"
-                              initial={
-                                reduceMotion
-                                  ? { opacity: 0 }
-                                  : { opacity: 0, y: -6 }
-                              }
-                              animate={{ opacity: 1, y: 0 }}
-                              exit={
-                                reduceMotion
-                                  ? { opacity: 0 }
-                                  : { opacity: 0, y: 6 }
-                              }
-                              transition={TRANSITION.swap}
-                            >
-                              + Keranjang
-                            </motion.span>
-                          )}
-                        </AnimatePresence>
-                      </motion.button>
-                    </div>
-                    {selectedVar.stock_note && (
-                      <p className="text-xs text-amber-ink">
-                        {selectedVar.stock_note}
-                      </p>
                     )}
                   </div>
-                )}
-              </article>
-            );
-          })}
-        </div>
-      )}
+                </article>
+              );
+            })}
+          </div>
+        )}
 
-      <div className="mt-10 flex flex-col gap-3 rounded-xl border border-subtle bg-sand p-5 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-sm text-ink">
-          Beli lebih dari satu varian rasa? Kumpulkan dulu di keranjang lalu
-          konfirmasi semuanya sekaligus lewat WhatsApp.
-        </p>
-        <Link
-          href="/checkout"
-          className="min-h-11 inline-flex shrink-0 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
+        <section
+          aria-label="Ringkasan belanja katalog"
+          className="mt-10 rounded-2xl border border-subtle bg-sand/80 p-5 sm:p-6"
         >
-          Lanjut dari Keranjang
-        </Link>
-      </div>
+          {totalCount > 0 ? (
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-xs font-semibold text-forest">
+                  Keranjang Belanja Aktif
+                </p>
+                <div className="mt-1 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+                  <p className="font-display text-lg font-bold text-ink tabular-nums sm:text-xl">
+                    {totalCount} item siap dipesan
+                  </p>
+                  <span
+                    aria-hidden="true"
+                    className="text-sm text-muted"
+                  >
+                    /
+                  </span>
+                  <div className="text-lg font-bold text-ink sm:text-xl">
+                    <SlidingRupiah amount={subtotal} />
+                  </div>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-muted sm:text-sm">
+                  Biaya packing aman 4 lapis ({formatRupiah(packingFee)}) cukup
+                  dihitung sekali per pesanan.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2.5 shrink-0">
+                <motion.button
+                  type="button"
+                  onClick={() => setDrawerOpen(true)}
+                  {...pressProps}
+                  className="min-h-11 inline-flex items-center justify-center rounded-full border border-control bg-surface px-5 text-sm font-semibold text-ink hover:bg-canvas transition-colors"
+                >
+                  Lihat Keranjang
+                </motion.button>
+                <Link
+                  href="/checkout"
+                  className="min-h-11 inline-flex items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
+                >
+                  Lanjut ke Checkout
+                </Link>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold text-ink sm:text-xl">
+                  Pesan lebih dari satu varian sekaligus?
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-muted">
+                  Kumpulkan pilihan rasa di keranjang terlebih dahulu supaya
+                  biaya packing 4 lapis ({formatRupiah(packingFee)}) dihitung
+                  sekali lalu konfirmasi semuanya lewat WhatsApp.
+                </p>
+              </div>
+              <Link
+                href="/checkout"
+                className="min-h-11 inline-flex shrink-0 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
+              >
+                Lanjut dari Keranjang
+              </Link>
+            </div>
+          )}
+        </section>
 
-      <WhatsAppOrderModal
-        open={Boolean(quickBuyItems)}
-        onClose={() => setQuickBuyItems(null)}
-        initialItems={quickBuyItems || []}
-        packingFee={packingFee}
-      />
+        <WhatsAppOrderModal
+          open={Boolean(quickBuyItems)}
+          onClose={() => setQuickBuyItems(null)}
+          initialItems={quickBuyItems || []}
+          packingFee={packingFee}
+        />
+      </div>
     </div>
   );
 }

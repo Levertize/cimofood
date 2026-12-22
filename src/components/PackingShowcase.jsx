@@ -12,40 +12,36 @@ import {
 } from "motion/react";
 import { PACKING_LAYERS } from "@/lib/constants";
 import {
-  BLUR,
-  SPRING,
+  EASE,
   TRANSITION,
-  getPressProps,
   useIsDesktopLg,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 
 const SOP_BEATS = [
-  { id: 0, label: "01", targetP: 0.08 },
-  { id: 1, label: "02", targetP: 0.31 },
-  { id: 2, label: "03", targetP: 0.53 },
-  { id: 3, label: "04", targetP: 0.74 },
-  { id: 4, label: "Ringkasan", targetP: 0.94 },
+  { id: 0, num: "01", stageLabel: "Segel Panas Sealer", targetP: 0.08 },
+  { id: 1, num: "02", stageLabel: "Apit Kardus Kiri & Kanan", targetP: 0.38 },
+  { id: 2, num: "03", stageLabel: "Kardus Melingkar & Lakban", targetP: 0.68 },
+  { id: 3, num: "04", stageLabel: "Bubble Wrap & Foto Bukti", targetP: 0.94 },
 ];
 
 function beatFromProgress(p) {
-  if (p < 0.2) return 0;
-  if (p < 0.42) return 1;
-  if (p < 0.64) return 2;
-  if (p < 0.84) return 3;
-  return 4;
+  if (p < 0.24) return 0;
+  if (p < 0.52) return 1;
+  if (p < 0.8) return 2;
+  return 3;
 }
 
 export function PackingShowcase() {
   const trackRef = useRef(null);
   const tabRefs = useRef([]);
   const lastBeatRef = useRef(0);
+  const clickLockUntilRef = useRef(0);
 
   const isDesktopLg = useIsDesktopLg();
   const reduceMotion = useSafeReducedMotion();
 
   const [sopBeat, setSopBeat] = useState(0);
-  const [direction, setDirection] = useState(1);
 
   const { scrollYProgress } = useScroll({
     target: trackRef,
@@ -54,18 +50,30 @@ export function PackingShowcase() {
 
   const rawProgress = useMotionValue(SOP_BEATS[0].targetP);
   const smoothP = useSpring(rawProgress, {
-    stiffness: 200,
-    damping: 32,
-    mass: 0.35,
+    stiffness: 190,
+    damping: 30,
+    mass: 0.36,
     restDelta: 0.001,
   });
 
+  useEffect(() => {
+    function releaseClickLock() {
+      clickLockUntilRef.current = 0;
+    }
+    window.addEventListener("wheel", releaseClickLock, { passive: true });
+    window.addEventListener("touchstart", releaseClickLock, { passive: true });
+    return () => {
+      window.removeEventListener("wheel", releaseClickLock);
+      window.removeEventListener("touchstart", releaseClickLock);
+    };
+  }, []);
+
   useMotionValueEvent(scrollYProgress, "change", (latest) => {
     if (!isDesktopLg || reduceMotion) return;
+    if (performance.now() < clickLockUntilRef.current) return;
     rawProgress.set(latest);
     const nextBeat = beatFromProgress(latest);
     if (nextBeat !== lastBeatRef.current) {
-      setDirection(nextBeat > lastBeatRef.current ? 1 : -1);
       lastBeatRef.current = nextBeat;
       setSopBeat(nextBeat);
     }
@@ -89,12 +97,19 @@ export function PackingShowcase() {
       }
 
       if (bounded !== lastBeatRef.current) {
-        setDirection(bounded > lastBeatRef.current ? 1 : -1);
         lastBeatRef.current = bounded;
         setSopBeat(bounded);
       }
 
+      const targetP = SOP_BEATS[bounded].targetP;
+      if (reduceMotion) {
+        rawProgress.jump(targetP);
+      } else {
+        rawProgress.set(targetP);
+      }
+
       if (isDesktopLg && !reduceMotion && trackRef.current) {
+        clickLockUntilRef.current = performance.now() + 650;
         const headerOffset = 72;
         const rect = trackRef.current.getBoundingClientRect();
         const docTop = rect.top + window.scrollY;
@@ -103,18 +118,24 @@ export function PackingShowcase() {
           1,
           trackRef.current.offsetHeight - window.innerHeight + headerOffset
         );
-        const y = startY + SOP_BEATS[bounded].targetP * scrollable;
-        window.scrollTo({ top: Math.max(0, y), behavior: "smooth" });
+        const targetY = Math.max(0, startY + targetP * scrollable);
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: targetY, behavior: "smooth" });
+        });
       }
     },
-    [isDesktopLg, reduceMotion]
+    [isDesktopLg, reduceMotion, rawProgress]
   );
 
   function handleTabKeyDown(e, currentIdx) {
     const total = SOP_BEATS.length;
     let nextIdx = null;
-    if (e.key === "ArrowRight") nextIdx = (currentIdx + 1) % total;
-    if (e.key === "ArrowLeft") nextIdx = (currentIdx - 1 + total) % total;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      nextIdx = (currentIdx + 1) % total;
+    }
+    if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      nextIdx = (currentIdx - 1 + total) % total;
+    }
     if (e.key === "Home") nextIdx = 0;
     if (e.key === "End") nextIdx = total - 1;
     if (nextIdx === null) return;
@@ -123,43 +144,58 @@ export function PackingShowcase() {
     handleSelectBeat(nextIdx, true);
   }
 
+  // Camera zoom pulls back gently as protective layers accumulate around the pouch.
   const camScale = useTransform(
     smoothP,
-    [0, 0.2, 0.42, 0.64, 0.84, 1],
-    [1.34, 1.18, 1.08, 1.01, 0.95, 0.95]
+    [0, 0.24, 0.52, 0.8, 1],
+    [1.09, 1.05, 1.01, 0.98, 0.98]
   );
-  const camY = useTransform(
+  const camY = useTransform(smoothP, [0, 0.24, 0.52, 0.8, 1], [8, 2, 0, 0, 0]);
+  const progressBarScale = useTransform(
     smoothP,
-    [0, 0.2, 0.42, 0.64, 1],
-    [40, 10, 0, 0, 0]
+    [0, 0.08, 0.38, 0.68, 0.94, 1],
+    [0.18, 0.25, 0.5, 0.75, 1, 1]
   );
-  const progressBarScale = useTransform(smoothP, [0, 1], [0.08, 1]);
 
-  const sealerOpacity = useTransform(smoothP, [0, 0.03, 0.14, 0.2], [1, 1, 1, 0]);
-  const sealerY = useTransform(smoothP, [0, 0.06, 0.15, 0.2], [-12, 0, 0, -26]);
-  const l1Draw = useTransform(smoothP, [0.01, 0.08], [0.35, 1]);
+  // Layer 01: impulse sealer descends onto full crimp seal, then lifts away cleanly.
+  const sealerOpacity = useTransform(smoothP, [0, 0.02, 0.16, 0.24], [1, 1, 1, 0]);
+  const sealerY = useTransform(smoothP, [0, 0.06, 0.16, 0.24], [-10, 0, 0, -28]);
+  const heatOpacity = useTransform(
+    smoothP,
+    [0, 0.06, 0.15, 0.22],
+    [0.45, 1, 0.85, 0]
+  );
+  const l1Opacity = useTransform(smoothP, [0, 0.05], [0.82, 1]);
 
-  const l2Opacity = useTransform(smoothP, [0.2, 0.27], [0, 1]);
-  const l2LeftX = useTransform(smoothP, [0.2, 0.29], [-54, 0]);
-  const l2RightX = useTransform(smoothP, [0.2, 0.29], [54, 0]);
-  const l2ArrowDraw = useTransform(smoothP, [0.24, 0.31], [0, 1]);
+  // Layer 02: fluted side shields slide inward with gentle clamp cues.
+  const l2Opacity = useTransform(smoothP, [0.24, 0.32], [0, 1]);
+  const l2LeftX = useTransform(smoothP, [0.24, 0.35], [-52, 0]);
+  const l2RightX = useTransform(smoothP, [0.24, 0.35], [52, 0]);
+  const l2ArrowDraw = useTransform(smoothP, [0.33, 0.38], [0, 1]);
+  const l2ArrowOpacity = useTransform(
+    smoothP,
+    [0.33, 0.37, 0.49, 0.53],
+    [0, 1, 1, 0]
+  );
 
-  const l3Opacity = useTransform(smoothP, [0.42, 0.48], [0, 1]);
-  const l3Scale = useTransform(smoothP, [0.42, 0.5], [1.08, 1]);
-  const l3Draw = useTransform(smoothP, [0.42, 0.51], [0, 1]);
-  const l3TapeOpacity = useTransform(smoothP, [0.47, 0.53], [0, 1]);
-  const l3TapeY = useTransform(smoothP, [0.47, 0.53], [-10, 0]);
+  // Layer 03: wrap-around cardboard perimeter draws in, followed by top & bottom kraft tape.
+  const l3Opacity = useTransform(smoothP, [0.52, 0.6], [0, 1]);
+  const l3Scale = useTransform(smoothP, [0.52, 0.62], [1.06, 1]);
+  const l3Draw = useTransform(smoothP, [0.52, 0.64], [0, 1]);
+  const l3TapeOpacity = useTransform(smoothP, [0.6, 0.67], [0, 1]);
+  const l3TapeTopY = useTransform(smoothP, [0.6, 0.67], [-12, 0]);
+  const l3TapeBottomY = useTransform(smoothP, [0.6, 0.67], [10, 0]);
 
-  const l4Opacity = useTransform(smoothP, [0.64, 0.7], [0, 1]);
-  const l4Scale = useTransform(smoothP, [0.64, 0.71], [1.05, 1]);
-  const l4StampOpacity = useTransform(smoothP, [0.67, 0.72], [0, 1]);
-  const l4StampScale = useTransform(smoothP, [0.67, 0.72], [1.1, 1]);
+  // Layer 04: bubble wrap envelope + camera viewfinder brackets + verification stamp stay solid to end.
+  const l4Opacity = useTransform(smoothP, [0.78, 0.86], [0, 1]);
+  const l4Scale = useTransform(smoothP, [0.78, 0.88], [1.05, 1]);
+  const l4ViewfinderOpacity = useTransform(smoothP, [0.8, 0.85], [0, 1]);
+  const l4ViewfinderDraw = useTransform(smoothP, [0.82, 0.91], [0, 1]);
+  const l4StampOpacity = useTransform(smoothP, [0.85, 0.92], [0, 1]);
+  const l4StampScale = useTransform(smoothP, [0.85, 0.92], [0.92, 1]);
+  const l4CheckDraw = useTransform(smoothP, [0.88, 0.94], [0, 1]);
 
-  const overviewOpacity = useTransform(smoothP, [0.84, 0.9], [0, 1]);
-  const overviewDraw = useTransform(smoothP, [0.85, 0.92], [0, 1]);
-
-  const activeLayer = sopBeat < 4 ? PACKING_LAYERS[sopBeat] : null;
-  const pressProps = getPressProps(reduceMotion);
+  const activeBeat = SOP_BEATS[sopBeat] || SOP_BEATS[0];
 
   return (
     <section
@@ -167,85 +203,80 @@ export function PackingShowcase() {
       ref={trackRef}
       aria-labelledby="sop-heading"
       className={`bg-canvas ${
-        isDesktopLg && !reduceMotion ? "relative lg:h-[170svh]" : "relative"
+        isDesktopLg && !reduceMotion ? "relative lg:h-[155svh]" : "relative"
       }`}
     >
       <div
         className={
           isDesktopLg && !reduceMotion
-            ? "lg:sticky lg:top-[72px] py-10 lg:py-9"
-            : "py-10 sm:py-12"
+            ? "lg:sticky lg:top-[72px] py-10 lg:pt-12 lg:pb-6"
+            : "py-12 sm:py-14"
         }
       >
         <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
-          <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-            <div className="max-w-2xl">
-              <h2
-                id="sop-heading"
-                className="font-display text-3xl font-bold tracking-[-0.02em] text-ink text-balance sm:text-4xl"
-              >
-                Kemasan Empat Lapis Agar Tiba Utuh dan Renyah
-              </h2>
-              <p className="mt-1.5 text-sm leading-relaxed text-muted sm:text-base">
-                Empat lapisan pelindung memastikan keripik tetap utuh sampai
-                tujuan (biaya packing Rp2.000/pesanan).
-              </p>
-            </div>
-
-            <div
-              className="flex flex-wrap gap-1.5 md:shrink-0"
-              role="tablist"
-              aria-label="Tahap SOP kemasan empat lapis"
+          <div className="max-w-3xl">
+            <h2
+              id="sop-heading"
+              className="font-display text-3xl font-bold leading-[1.12] tracking-[-0.02em] text-ink text-balance sm:text-4xl"
             >
-              {SOP_BEATS.map((b) => {
-                const active = sopBeat === b.id;
-                return (
-                  <motion.button
-                    key={b.id}
-                    ref={(el) => {
-                      tabRefs.current[b.id] = el;
-                    }}
-                    id={`sop-tab-${b.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-controls={`sop-panel-${b.id}`}
-                    tabIndex={active ? 0 : -1}
-                    onClick={() => handleSelectBeat(b.id)}
-                    onKeyDown={(e) => handleTabKeyDown(e, b.id)}
-                    {...pressProps}
-                    className={`relative min-h-11 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
-                      active
-                        ? "border-ink text-canvas"
-                        : "border-control bg-surface text-ink hover:bg-sand"
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="sop-active-tab"
-                        transition={SPRING.selection}
-                        className="absolute inset-0 rounded-full bg-ink"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="relative z-10">{b.label}</span>
-                  </motion.button>
-                );
-              })}
-            </div>
+              Kemasan Empat Lapis Agar Tiba Utuh dan Renyah
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-muted sm:text-base">
+              Empat lapisan pelindung menjaga keripik tetap utuh sampai tujuan,
+              dengan biaya packing transparan Rp2.000 per pesanan.
+            </p>
           </div>
 
-          <div className="grid gap-6 md:grid-cols-12 md:items-center lg:gap-8">
-            <div className="md:col-span-6">
-              <div className="relative mx-auto max-w-lg overflow-hidden rounded-2xl border border-control bg-surface md:max-w-none">
-                <div className="h-1.5 w-full bg-sand" aria-hidden="true">
+          <div className="mt-6 grid gap-8 md:grid-cols-12 md:items-center lg:mt-6 lg:gap-12">
+            <div
+              id="sop-stage-panel"
+              role="tabpanel"
+              aria-labelledby={`sop-tab-${sopBeat}`}
+              className="md:col-span-6 lg:col-span-7"
+            >
+              <div className="overflow-hidden rounded-2xl border border-subtle bg-surface">
+                <div className="flex items-center justify-between gap-3 border-b border-subtle bg-sand/45 px-4 py-3 sm:px-5">
+                  <div className="min-w-0 flex items-center gap-2 text-xs">
+                    <span className="shrink-0 font-semibold text-forest tabular-nums">
+                      Lapis {activeBeat.num}
+                    </span>
+                    <span aria-hidden="true" className="text-muted">
+                      /
+                    </span>
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.span
+                        key={activeBeat.id}
+                        initial={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, y: 4 }
+                        }
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={
+                          reduceMotion
+                            ? { opacity: 0 }
+                            : { opacity: 0, y: -4 }
+                        }
+                        transition={TRANSITION.swap}
+                        className="truncate font-medium text-ink"
+                      >
+                        {activeBeat.stageLabel}
+                      </motion.span>
+                    </AnimatePresence>
+                  </div>
+                  <span className="shrink-0 text-xs font-semibold text-muted tabular-nums">
+                    {activeBeat.num} / 04
+                  </span>
+                </div>
+
+                <div className="h-[2px] w-full bg-subtle" aria-hidden="true">
                   <motion.div
-                    className="h-full w-full origin-left bg-forest"
+                    className="h-full w-full origin-left bg-[var(--sop-green)]"
                     style={{ scaleX: progressBarScale }}
                   />
                 </div>
 
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-surface">
+                <div className="relative aspect-[480/304] w-full overflow-hidden bg-surface">
                   <motion.div
                     className="h-full w-full origin-center"
                     style={
@@ -253,141 +284,234 @@ export function PackingShowcase() {
                     }
                   >
                     <svg
-                      viewBox="0 0 480 360"
+                      viewBox="0 16 480 304"
                       className="h-full w-full"
                       role="img"
                       aria-label="Diagram perakitan kemasan empat lapis CimoFood"
                     >
                       <defs>
-                        <pattern
-                          id="sop-bubble-grid"
-                          width="16"
-                          height="16"
-                          patternUnits="userSpaceOnUse"
+                        <radialGradient
+                          id="sop-studio-glow"
+                          cx="50%"
+                          cy="54%"
+                          r="46%"
                         >
-                          <circle
-                            cx="8"
-                            cy="8"
-                            r="5.5"
-                            fill="var(--sop-bubble-bg)"
-                            fillOpacity="0.6"
-                            stroke="var(--sop-green)"
-                            strokeOpacity="0.45"
-                            strokeWidth="1"
+                          <stop
+                            offset="0%"
+                            stopColor="var(--sop-card)"
+                            stopOpacity="0.9"
                           />
-                        </pattern>
+                          <stop
+                            offset="100%"
+                            stopColor="var(--sop-card)"
+                            stopOpacity="0"
+                          />
+                        </radialGradient>
+
                         <pattern
-                          id="sop-kraft-flute"
-                          width="6"
+                          id="sop-bubble-refined"
+                          width="20"
                           height="20"
                           patternUnits="userSpaceOnUse"
                         >
-                          <line
-                            x1="3"
-                            y1="0"
-                            x2="3"
-                            y2="20"
-                            stroke="var(--sop-bubble-dot)"
+                          <circle
+                            cx="10"
+                            cy="10"
+                            r="6.2"
+                            fill="var(--sop-bubble-bg)"
+                            fillOpacity="0.4"
+                            stroke="var(--sop-green)"
+                            strokeOpacity="0.34"
+                            strokeWidth="1"
+                          />
+                          <path
+                            d="M7.2 8.2 A 3.4 3.4 0 0 1 10.6 6.2"
+                            fill="none"
+                            stroke="var(--sop-green)"
                             strokeOpacity="0.45"
-                            strokeWidth="1.2"
+                            strokeWidth="0.9"
+                            strokeLinecap="round"
+                          />
+                        </pattern>
+
+                        <pattern
+                          id="sop-flute-refined"
+                          width="8"
+                          height="16"
+                          patternUnits="userSpaceOnUse"
+                        >
+                          <path
+                            d="M2 0 C5 4, 5 12, 2 16"
+                            fill="none"
+                            stroke="var(--sop-kraft-stroke)"
+                            strokeOpacity="0.4"
+                            strokeWidth="1.1"
                           />
                         </pattern>
                       </defs>
 
-                      <line
-                        x1="48"
-                        y1="316"
-                        x2="432"
-                        y2="316"
-                        stroke="var(--sop-grid)"
-                        strokeWidth="2"
+                      <rect
+                        x="0"
+                        y="0"
+                        width="480"
+                        height="340"
+                        fill="url(#sop-studio-glow)"
                       />
 
+                      <line
+                        x1="56"
+                        y1="298"
+                        x2="424"
+                        y2="298"
+                        stroke="var(--sop-grid)"
+                        strokeWidth="1.4"
+                      />
+                      <ellipse
+                        cx="240"
+                        cy="298"
+                        rx="82"
+                        ry="5.5"
+                        fill="var(--sop-ink)"
+                        fillOpacity="0.07"
+                      />
+
+                      {/* Layer 04: Airy bubble wrap envelope around the box */}
                       <motion.g
                         style={{
                           opacity: l4Opacity,
                           scale: reduceMotion ? 1 : l4Scale,
-                          transformOrigin: "240px 180px",
+                          transformOrigin: "240px 170px",
                         }}
                       >
                         <rect
                           x="96"
-                          y="48"
+                          y="40"
                           width="288"
-                          height="264"
+                          height="258"
                           rx="22"
-                          fill="url(#sop-bubble-grid)"
+                          fill="url(#sop-bubble-refined)"
                           stroke="var(--sop-green)"
-                          strokeWidth="2"
-                          strokeDasharray="7 5"
+                          strokeOpacity="0.72"
+                          strokeWidth="1.6"
+                          strokeDasharray="6 4"
+                        />
+                        <rect
+                          x="102"
+                          y="46"
+                          width="276"
+                          height="246"
+                          rx="18"
+                          fill="none"
+                          stroke="var(--sop-green)"
+                          strokeOpacity="0.28"
+                          strokeWidth="1"
                         />
                       </motion.g>
 
+                      {/* Layer 03: Wrap-around corrugated box perimeter */}
                       <motion.g
                         style={{
                           opacity: l3Opacity,
                           scale: reduceMotion ? 1 : l3Scale,
-                          transformOrigin: "240px 180px",
+                          transformOrigin: "240px 173px",
                         }}
                       >
                         <rect
-                          x="116"
-                          y="66"
-                          width="248"
-                          height="228"
-                          rx="12"
+                          x="118"
+                          y="60"
+                          width="244"
+                          height="226"
+                          rx="10"
                           fill="var(--sop-kraft)"
-                          fillOpacity="0.52"
+                          fillOpacity="0.34"
                         />
                         <motion.rect
-                          x="116"
-                          y="66"
-                          width="248"
-                          height="228"
-                          rx="12"
+                          x="118"
+                          y="60"
+                          width="244"
+                          height="226"
+                          rx="10"
                           fill="none"
                           stroke="var(--sop-kraft-stroke)"
-                          strokeWidth="2.5"
+                          strokeWidth="1.9"
                           style={{ pathLength: l3Draw }}
                         />
                         <motion.line
-                          x1="116"
-                          y1="96"
-                          x2="364"
-                          y2="96"
+                          x1="120"
+                          y1="88"
+                          x2="360"
+                          y2="88"
                           stroke="var(--sop-kraft-stroke)"
-                          strokeOpacity="0.48"
-                          strokeWidth="1.5"
+                          strokeOpacity="0.42"
+                          strokeWidth="1.2"
+                          strokeDasharray="5 4"
                           style={{ pathLength: l3Draw }}
                         />
                         <motion.line
-                          x1="116"
-                          y1="264"
-                          x2="364"
-                          y2="264"
+                          x1="120"
+                          y1="258"
+                          x2="360"
+                          y2="258"
+                          stroke="var(--sop-kraft-stroke)"
+                          strokeOpacity="0.42"
+                          strokeWidth="1.2"
+                          strokeDasharray="5 4"
+                          style={{ pathLength: l3Draw }}
+                        />
+                        <motion.path
+                          d="M126 68 L136 78 M354 68 L344 78 M126 278 L136 268 M354 278 L344 268"
+                          fill="none"
                           stroke="var(--sop-kraft-stroke)"
                           strokeOpacity="0.48"
-                          strokeWidth="1.5"
+                          strokeWidth="1.2"
+                          strokeLinecap="round"
                           style={{ pathLength: l3Draw }}
                         />
                       </motion.g>
 
+                      {/* Layer 03: Top & bottom kraft tape strips */}
                       <motion.g
                         style={{
                           opacity: l3TapeOpacity,
-                          y: reduceMotion ? 0 : l3TapeY,
+                          y: reduceMotion ? 0 : l3TapeTopY,
                         }}
                       >
-                        <rect
-                          x="184"
-                          y="59"
-                          width="112"
-                          height="14"
-                          rx="3"
+                        <path
+                          d="M188 53 H292 L296 67 H184 Z"
                           fill="var(--sop-amber)"
+                          fillOpacity="0.88"
+                          stroke="var(--sop-kraft-stroke)"
+                          strokeWidth="1.2"
+                          strokeLinejoin="round"
+                        />
+                        <line
+                          x1="202"
+                          y1="60"
+                          x2="278"
+                          y2="60"
+                          stroke="var(--sop-bg)"
+                          strokeOpacity="0.45"
+                          strokeWidth="1"
+                          strokeDasharray="10 6"
+                        />
+                      </motion.g>
+                      <motion.g
+                        style={{
+                          opacity: l3TapeOpacity,
+                          y: reduceMotion ? 0 : l3TapeBottomY,
+                        }}
+                      >
+                        <path
+                          d="M202 280 H278 L281 290 H199 Z"
+                          fill="var(--sop-amber)"
+                          fillOpacity="0.82"
+                          stroke="var(--sop-kraft-stroke)"
+                          strokeWidth="1.1"
+                          strokeLinejoin="round"
                         />
                       </motion.g>
 
+                      {/* Layer 02: Left & right fluted cardboard shields */}
                       <motion.g
                         style={{
                           opacity: l2Opacity,
@@ -395,21 +519,33 @@ export function PackingShowcase() {
                         }}
                       >
                         <rect
-                          x="134"
+                          x="136"
                           y="82"
-                          width="24"
-                          height="196"
+                          width="22"
+                          height="192"
                           rx="4"
                           fill="var(--sop-kraft-strong)"
-                          stroke="var(--sop-ink)"
-                          strokeWidth="2"
+                          fillOpacity="0.62"
+                          stroke="var(--sop-kraft-stroke)"
+                          strokeWidth="1.6"
                         />
                         <rect
-                          x="137"
+                          x="139"
                           y="86"
-                          width="18"
-                          height="188"
-                          fill="url(#sop-kraft-flute)"
+                          width="16"
+                          height="184"
+                          rx="2"
+                          fill="url(#sop-flute-refined)"
+                        />
+                        <line
+                          x1="158"
+                          y1="104"
+                          x2="158"
+                          y2="252"
+                          stroke="var(--sop-ink)"
+                          strokeOpacity="0.24"
+                          strokeWidth="1"
+                          strokeDasharray="3 4"
                         />
                       </motion.g>
                       <motion.g
@@ -421,65 +557,191 @@ export function PackingShowcase() {
                         <rect
                           x="322"
                           y="82"
-                          width="24"
-                          height="196"
+                          width="22"
+                          height="192"
                           rx="4"
                           fill="var(--sop-kraft-strong)"
-                          stroke="var(--sop-ink)"
-                          strokeWidth="2"
+                          fillOpacity="0.62"
+                          stroke="var(--sop-kraft-stroke)"
+                          strokeWidth="1.6"
                         />
                         <rect
                           x="325"
                           y="86"
-                          width="18"
-                          height="188"
-                          fill="url(#sop-kraft-flute)"
+                          width="16"
+                          height="184"
+                          rx="2"
+                          fill="url(#sop-flute-refined)"
+                        />
+                        <line
+                          x1="322"
+                          y1="104"
+                          x2="322"
+                          y2="252"
+                          stroke="var(--sop-ink)"
+                          strokeOpacity="0.24"
+                          strokeWidth="1"
+                          strokeDasharray="3 4"
                         />
                       </motion.g>
-                      <motion.g style={{ opacity: l2Opacity }}>
+
+                      {/* Layer 02: Calibrated inward pressure arrows (fade out as L3 wraps) */}
+                      <motion.g style={{ opacity: l2ArrowOpacity }}>
                         <motion.path
-                          d="M114 180 L128 180 M123 175 L129 180 L123 185"
+                          d="M108 178 H129 M123 172 L129.5 178 L123 184"
                           fill="none"
                           stroke="var(--sop-green)"
-                          strokeWidth="2.2"
+                          strokeWidth="1.8"
                           strokeLinecap="round"
+                          strokeLinejoin="round"
                           style={{ pathLength: l2ArrowDraw }}
                         />
                         <motion.path
-                          d="M366 180 L352 180 M357 175 L351 180 L357 185"
+                          d="M372 178 H351 M357 172 L350.5 178 L357 184"
                           fill="none"
                           stroke="var(--sop-green)"
-                          strokeWidth="2.2"
+                          strokeWidth="1.8"
                           strokeLinecap="round"
+                          strokeLinejoin="round"
                           style={{ pathLength: l2ArrowDraw }}
                         />
                       </motion.g>
 
+                      {/* Core Hero: Refined Standing Pouch Cimoring */}
                       <g>
                         <path
-                          d="M174 84 H306 L312 268 C312 274 307 278 301 278 H179 C173 278 168 274 168 268 Z"
+                          d="M178 86 H302 L311 268 C311 275 305 280 298 280 H182 C175 280 169 275 169 268 Z"
                           fill="var(--sop-bg)"
                           stroke="var(--sop-ink)"
-                          strokeWidth="2.5"
+                          strokeWidth="1.85"
+                          strokeLinejoin="round"
                         />
+                        {/* Pouch top header strip */}
+                        <path
+                          d="M178 86 H302 L303 106 H177 Z"
+                          fill="var(--sop-card)"
+                          fillOpacity="0.72"
+                        />
+                        {/* Subtle side seam highlights */}
+                        <line
+                          x1="184"
+                          y1="112"
+                          x2="177"
+                          y2="262"
+                          stroke="var(--sop-border)"
+                          strokeOpacity="0.35"
+                          strokeWidth="1"
+                        />
+                        <line
+                          x1="296"
+                          y1="112"
+                          x2="303"
+                          y2="262"
+                          stroke="var(--sop-border)"
+                          strokeOpacity="0.35"
+                          strokeWidth="1"
+                        />
+                        {/* Standing pouch gusset fold at bottom */}
+                        <path
+                          d="M177 268 Q240 257 303 268"
+                          fill="none"
+                          stroke="var(--sop-border)"
+                          strokeOpacity="0.65"
+                          strokeWidth="1.2"
+                        />
+                        {/* Tear notches */}
+                        <path
+                          d="M177 107 L182 109.5 L177 112 M303 107 L298 109.5 L303 112"
+                          fill="none"
+                          stroke="var(--sop-ink)"
+                          strokeWidth="1.35"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+
+                        {/* Transparent snack window with monoline Cimoring chips */}
                         <rect
-                          x="184"
-                          y="134"
-                          width="112"
-                          height="104"
-                          rx="8"
+                          x="192"
+                          y="120"
+                          width="96"
+                          height="38"
+                          rx="7"
                           fill="var(--sop-card)"
                           stroke="var(--sop-border)"
-                          strokeWidth="1.5"
+                          strokeWidth="1.2"
                         />
-                        <circle cx="240" cy="170" r="14" fill="#C83E2B" />
+                        <g
+                          fill="none"
+                          stroke="var(--sop-kraft-stroke)"
+                          strokeOpacity="0.7"
+                          strokeWidth="1.25"
+                          strokeLinecap="round"
+                        >
+                          <path d="M204 146 C203 135, 215 129, 224 134 C232 138, 228 150, 216 151 C209 152, 205 149, 204 146 Z" />
+                          <path d="M227 142 C228 131, 241 127, 250 133 C257 138, 253 150, 241 151 C233 151, 226 147, 227 142 Z" />
+                          <path d="M252 145 C254 134, 266 130, 274 136 C280 141, 276 151, 265 151 C258 151, 251 149, 252 145 Z" />
+                        </g>
+                        <circle
+                          cx="215"
+                          cy="141"
+                          r="1.5"
+                          fill="#C83E2B"
+                          fillOpacity="0.75"
+                        />
+                        <circle
+                          cx="240"
+                          cy="139"
+                          r="1.4"
+                          fill="#C83E2B"
+                          fillOpacity="0.7"
+                        />
+                        <circle
+                          cx="264"
+                          cy="142"
+                          r="1.5"
+                          fill="#C83E2B"
+                          fillOpacity="0.75"
+                        />
+                        <circle
+                          cx="229"
+                          cy="146"
+                          r="1.1"
+                          fill="var(--sop-kraft-stroke)"
+                          fillOpacity="0.6"
+                        />
+
+                        {/* Editorial product label */}
+                        <rect
+                          x="192"
+                          y="168"
+                          width="96"
+                          height="80"
+                          rx="7"
+                          fill="var(--sop-bg)"
+                          stroke="var(--sop-border)"
+                          strokeWidth="1.15"
+                        />
+                        <line
+                          x1="204"
+                          y1="178"
+                          x2="276"
+                          y2="178"
+                          stroke="var(--sop-grid)"
+                          strokeWidth="1"
+                        />
+                        <path
+                          d="M235 186 C237 182, 243 182, 245 186 C243 189, 237 189, 235 186 Z"
+                          fill="#C83E2B"
+                          fillOpacity="0.85"
+                        />
                         <text
                           x="240"
-                          y="206"
+                          y="207"
                           textAnchor="middle"
                           fontFamily="Georgia, serif"
-                          fontSize="15"
+                          fontSize="13.5"
                           fontWeight="700"
+                          letterSpacing="0.8"
                           fill="var(--sop-ink)"
                         >
                           CIMORING
@@ -489,179 +751,202 @@ export function PackingShowcase() {
                           y="223"
                           textAnchor="middle"
                           fontFamily="sans-serif"
-                          fontSize="10"
+                          fontSize="8.5"
                           fontWeight="600"
+                          letterSpacing="1.1"
                           fill="var(--sop-muted)"
                         >
                           HALAL · PIRT
                         </text>
+                        <line
+                          x1="214"
+                          y1="231"
+                          x2="266"
+                          y2="231"
+                          stroke="var(--sop-grid)"
+                          strokeWidth="1"
+                        />
+                        <text
+                          x="240"
+                          y="241"
+                          textAnchor="middle"
+                          fontFamily="sans-serif"
+                          fontSize="7"
+                          fontWeight="600"
+                          letterSpacing="0.9"
+                          fill="var(--sop-muted)"
+                        >
+                          SEJAK 2017
+                        </text>
                       </g>
 
-                      <motion.line
-                        x1="175"
-                        y1="96"
-                        x2="305"
-                        y2="96"
-                        stroke="var(--sop-green)"
-                        strokeWidth="10"
-                        strokeLinecap="round"
-                        style={{ pathLength: l1Draw }}
-                      />
+                      {/* Layer 01: Precision heat-seal crimp lines spanning full mouth */}
+                      <motion.g style={{ opacity: l1Opacity }}>
+                        <line
+                          x1="179"
+                          y1="92.5"
+                          x2="301"
+                          y2="92.5"
+                          stroke="var(--sop-green)"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                        />
+                        <line
+                          x1="179"
+                          y1="96"
+                          x2="301"
+                          y2="96"
+                          stroke="var(--sop-green)"
+                          strokeOpacity="0.45"
+                          strokeWidth="3.2"
+                          strokeDasharray="3 3"
+                        />
+                        <line
+                          x1="179"
+                          y1="99.5"
+                          x2="301"
+                          y2="99.5"
+                          stroke="var(--sop-green)"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                        />
+                      </motion.g>
+
+                      {/* Layer 01: Refined monoline impulse sealer head */}
                       <motion.g
                         style={{
                           opacity: sealerOpacity,
                           y: reduceMotion ? 0 : sealerY,
                         }}
                       >
-                        <rect
-                          x="156"
-                          y="66"
-                          width="168"
-                          height="22"
-                          rx="5"
-                          fill="var(--sop-sealer-fill)"
+                        {/* Subtle heat wisps */}
+                        <motion.g
+                          style={{ opacity: heatOpacity }}
+                          stroke="#C83E2B"
+                          strokeOpacity="0.55"
+                          strokeWidth="1.15"
+                          strokeLinecap="round"
+                          fill="none"
+                        >
+                          <path d="M204 51 C202 47, 206 44, 204 40" />
+                          <path d="M240 49 C238 45, 242 42, 240 38" />
+                          <path d="M276 51 C274 47, 278 44, 276 40" />
+                        </motion.g>
+
+                        {/* Sealer handle ridge */}
+                        <path
+                          d="M212 58 V53 C212 51.3 213.3 50 215 50 H265 C266.7 50 268 51.3 268 53 V58"
+                          fill="none"
+                          stroke="var(--sop-ink)"
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
                         />
+                        {/* Main impulse press bar */}
                         <rect
-                          x="172"
-                          y="86"
-                          width="136"
-                          height="4"
-                          rx="1"
+                          x="160"
+                          y="58"
+                          width="160"
+                          height="24"
+                          rx="6"
+                          fill="var(--sop-bg)"
+                          stroke="var(--sop-ink)"
+                          strokeWidth="1.7"
+                        />
+                        {/* Heating strip along bottom edge */}
+                        <rect
+                          x="176"
+                          y="82"
+                          width="128"
+                          height="3.5"
+                          rx="1.5"
                           fill="#C83E2B"
                         />
+                        {/* Status pilot dot + label */}
+                        <circle cx="177" cy="70" r="3" fill="#C83E2B" />
                         <text
-                          x="240"
-                          y="81"
+                          x="244"
+                          y="73.5"
                           textAnchor="middle"
                           fontFamily="sans-serif"
-                          fontSize="10"
+                          fontSize="9.5"
                           fontWeight="700"
-                          fill="var(--sop-sealer-text)"
+                          letterSpacing="1.1"
+                          fill="var(--sop-ink)"
                         >
-                          MESIN SEALER
+                          IMPULSE SEALER
                         </text>
                       </motion.g>
 
+                      {/* Layer 04: Camera viewfinder corner brackets */}
+                      <motion.g
+                        style={{ opacity: l4ViewfinderOpacity }}
+                        fill="none"
+                        stroke="var(--sop-green)"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <motion.path
+                          d="M82 54 V34 H102"
+                          style={{ pathLength: l4ViewfinderDraw }}
+                        />
+                        <motion.path
+                          d="M378 34 H398 V54"
+                          style={{ pathLength: l4ViewfinderDraw }}
+                        />
+                        <motion.path
+                          d="M82 286 V306 H102"
+                          style={{ pathLength: l4ViewfinderDraw }}
+                        />
+                        <motion.path
+                          d="M378 306 H398 V286"
+                          style={{ pathLength: l4ViewfinderDraw }}
+                        />
+                      </motion.g>
+
+                      {/* Layer 04: Ready-to-ship photo proof verification stamp */}
                       <motion.g
                         style={{
                           opacity: l4StampOpacity,
                           scale: reduceMotion ? 1 : l4StampScale,
-                          transformOrigin: "335px 278px",
+                          transformOrigin: "320px 282px",
                         }}
                       >
                         <rect
-                          x="264"
-                          y="262"
-                          width="142"
-                          height="32"
-                          rx="6"
+                          x="226"
+                          y="265"
+                          width="188"
+                          height="34"
+                          rx="17"
                           fill="#1F4E3D"
                         />
+                        <circle
+                          cx="246"
+                          cy="282"
+                          r="8.5"
+                          fill="#FFFFFF"
+                          fillOpacity="0.18"
+                        />
+                        <motion.path
+                          d="M242.4 282.3 L245 284.8 L250.2 279.4"
+                          fill="none"
+                          stroke="#FFFFFF"
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          style={{ pathLength: l4CheckDraw }}
+                        />
                         <text
-                          x="335"
-                          y="282"
+                          x="332"
+                          y="285.5"
                           textAnchor="middle"
                           fontFamily="sans-serif"
-                          fontSize="11"
+                          fontSize="9.5"
                           fontWeight="700"
+                          letterSpacing="0.7"
                           fill="#FFFFFF"
                         >
                           SIAP KIRIM · FOTO BUKTI
-                        </text>
-                      </motion.g>
-
-                      <motion.g style={{ opacity: overviewOpacity }}>
-                        <motion.line
-                          x1="240"
-                          y1="53"
-                          x2="240"
-                          y2="92"
-                          stroke="var(--sop-green)"
-                          strokeWidth="1.8"
-                          style={{ pathLength: overviewDraw }}
-                        />
-                        <circle cx="240" cy="40" r="13" fill="var(--sop-green)" />
-                        <text
-                          x="240"
-                          y="44"
-                          textAnchor="middle"
-                          fontFamily="sans-serif"
-                          fontSize="11"
-                          fontWeight="700"
-                          fill="var(--sop-ink-inverse)"
-                        >
-                          1
-                        </text>
-
-                        <motion.line
-                          x1="85"
-                          y1="180"
-                          x2="134"
-                          y2="180"
-                          stroke="var(--sop-amber)"
-                          strokeWidth="1.8"
-                          style={{ pathLength: overviewDraw }}
-                        />
-                        <circle cx="72" cy="180" r="13" fill="var(--sop-amber)" />
-                        <text
-                          x="72"
-                          y="184"
-                          textAnchor="middle"
-                          fontFamily="sans-serif"
-                          fontSize="11"
-                          fontWeight="700"
-                          fill="var(--sop-ink-inverse)"
-                        >
-                          2
-                        </text>
-
-                        <motion.line
-                          x1="395"
-                          y1="128"
-                          x2="364"
-                          y2="128"
-                          stroke="var(--sop-kraft-stroke)"
-                          strokeWidth="1.8"
-                          style={{ pathLength: overviewDraw }}
-                        />
-                        <circle
-                          cx="408"
-                          cy="128"
-                          r="13"
-                          fill="var(--sop-kraft-stroke)"
-                        />
-                        <text
-                          x="408"
-                          y="132"
-                          textAnchor="middle"
-                          fontFamily="sans-serif"
-                          fontSize="11"
-                          fontWeight="700"
-                          fill="var(--sop-ink-inverse)"
-                        >
-                          3
-                        </text>
-
-                        <motion.line
-                          x1="395"
-                          y1="224"
-                          x2="384"
-                          y2="224"
-                          stroke="var(--sop-ink)"
-                          strokeWidth="1.8"
-                          style={{ pathLength: overviewDraw }}
-                        />
-                        <circle cx="408" cy="224" r="13" fill="var(--sop-ink)" />
-                        <text
-                          x="408"
-                          y="228"
-                          textAnchor="middle"
-                          fontFamily="sans-serif"
-                          fontSize="11"
-                          fontWeight="700"
-                          fill="var(--sop-ink-inverse)"
-                        >
-                          4
                         </text>
                       </motion.g>
                     </svg>
@@ -670,133 +955,106 @@ export function PackingShowcase() {
               </div>
             </div>
 
-            <div className="md:col-span-6">
-              <div
-                id={`sop-panel-${sopBeat}`}
-                role="tabpanel"
-                aria-labelledby={`sop-tab-${sopBeat}`}
-                className="overflow-x-clip rounded-2xl border border-forest bg-surface p-6 sm:p-7"
-              >
-                <AnimatePresence mode="popLayout" initial={false} custom={direction}>
-                  {activeLayer ? (
-                    <motion.article
-                      key={`sop-step-${activeLayer.step}`}
-                      custom={direction}
-                      initial={
-                        reduceMotion
-                          ? { opacity: 0 }
-                          : { opacity: 0, x: direction * 18, filter: BLUR.panel }
-                      }
-                      animate={
-                        reduceMotion
-                          ? { opacity: 1 }
-                          : { opacity: 1, x: 0, filter: "blur(0px)" }
-                      }
-                      exit={
-                        reduceMotion
-                          ? { opacity: 0, transition: TRANSITION.panelOut }
-                          : {
-                              opacity: 0,
-                              x: direction * -16,
-                              filter: BLUR.panel,
-                              transition: TRANSITION.panelOut,
-                            }
-                      }
-                      transition={TRANSITION.panelIn}
+            <div
+              role="tablist"
+              aria-orientation="vertical"
+              aria-label="Tahap SOP kemasan empat lapis"
+              className="divide-y divide-subtle border-y border-subtle md:col-span-6 lg:col-span-5"
+            >
+              {PACKING_LAYERS.map((layer, idx) => {
+                const active = sopBeat === idx;
+                return (
+                  <div key={layer.step} className="relative overflow-hidden">
+                    <AnimatePresence initial={false}>
+                      {active && (
+                        <motion.span
+                          key={`sop-rail-${idx}`}
+                          initial={
+                            reduceMotion
+                              ? { opacity: 1 }
+                              : { opacity: 0, scaleY: 0 }
+                          }
+                          animate={{ opacity: 1, scaleY: 1 }}
+                          exit={
+                            reduceMotion
+                              ? { opacity: 0 }
+                              : { opacity: 0, scaleY: 0 }
+                          }
+                          transition={{ duration: 0.24, ease: EASE.out }}
+                          style={{ transformOrigin: "top" }}
+                          className="absolute bottom-3.5 left-0 top-3.5 w-[3px] rounded-full bg-[var(--sop-green)]"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </AnimatePresence>
+
+                    <button
+                      ref={(el) => {
+                        tabRefs.current[idx] = el;
+                      }}
+                      id={`sop-tab-${idx}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-controls="sop-stage-panel"
+                      tabIndex={active ? 0 : -1}
+                      onClick={() => handleSelectBeat(idx)}
+                      onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                      className="group flex min-h-12 w-full items-baseline gap-3.5 rounded-lg py-4 pl-4 pr-2 text-left transition-colors"
                     >
-                      <span className="inline-flex w-fit items-center rounded-full bg-forest px-3.5 py-1 text-xs font-semibold text-white tabular-nums">
-                        Tahap {Number(activeLayer.step)} dari 4
+                      <span
+                        className={`w-6 shrink-0 text-xs font-semibold tabular-nums transition-colors ${
+                          active
+                            ? "text-forest"
+                            : "text-muted group-hover:text-ink"
+                        }`}
+                      >
+                        {layer.step}
                       </span>
-                      <h3 className="mt-4 font-display text-2xl font-bold text-ink sm:text-3xl">
-                        {Number(activeLayer.step)}. {activeLayer.title}
-                      </h3>
-                      <p className="mt-3 text-base leading-relaxed text-muted">
-                        {activeLayer.detail}
-                      </p>
+                      <span
+                        className={`font-display text-lg font-bold leading-snug tracking-[-0.01em] transition-colors sm:text-xl ${
+                          active
+                            ? "text-ink"
+                            : "text-muted group-hover:text-ink"
+                        }`}
+                      >
+                        {layer.title}
+                      </span>
+                    </button>
 
-                      <div className="mt-6 flex items-center justify-between border-t border-subtle pt-4">
-                        <span className="text-xs font-semibold text-muted tabular-nums">
-                          Lapis {Number(activeLayer.step)} / 4
-                        </span>
-                        <motion.button
-                          type="button"
-                          onClick={() => handleSelectBeat(sopBeat + 1)}
-                          {...pressProps}
-                          className="min-h-11 inline-flex items-center gap-1.5 rounded-md border border-control bg-canvas px-3.5 text-xs font-semibold text-ink hover:bg-sand transition-colors"
+                    <AnimatePresence initial={false}>
+                      {active && (
+                        <motion.div
+                          key={`sop-desc-${layer.step}`}
+                          initial={
+                            reduceMotion
+                              ? { opacity: 0 }
+                              : { opacity: 0, height: 0 }
+                          }
+                          animate={
+                            reduceMotion
+                              ? { opacity: 1 }
+                              : { opacity: 1, height: "auto" }
+                          }
+                          exit={
+                            reduceMotion
+                              ? { opacity: 0 }
+                              : { opacity: 0, height: 0 }
+                          }
+                          transition={TRANSITION.panelIn}
+                          className="overflow-hidden"
                         >
-                          <span>
-                            {sopBeat < 3 ? "Lihat Lapis Berikutnya" : "Lihat Ringkasan 1-4"}
-                          </span>
-                        </motion.button>
-                      </div>
-                    </motion.article>
-                  ) : (
-                    <motion.div
-                      key="sop-summary"
-                      custom={direction}
-                      initial={
-                        reduceMotion
-                          ? { opacity: 0 }
-                          : { opacity: 0, x: direction * 18, filter: BLUR.panel }
-                      }
-                      animate={
-                        reduceMotion
-                          ? { opacity: 1 }
-                          : { opacity: 1, x: 0, filter: "blur(0px)" }
-                      }
-                      exit={
-                        reduceMotion
-                          ? { opacity: 0, transition: TRANSITION.panelOut }
-                          : {
-                              opacity: 0,
-                              x: direction * -16,
-                              filter: BLUR.panel,
-                              transition: TRANSITION.panelOut,
-                            }
-                      }
-                      transition={TRANSITION.panelIn}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-3">
-                        <h3 className="font-display text-xl font-bold text-ink">
-                          Ringkasan Lengkap SOP 1 sampai 4
-                        </h3>
-                        <span className="rounded-full bg-forest px-3 py-1 text-xs font-semibold text-white">
-                          Siap Kirim
-                        </span>
-                      </div>
-
-                      <ol className="mt-4 space-y-3">
-                        {PACKING_LAYERS.map((layer, idx) => (
-                          <motion.li
-                            key={layer.step}
-                            initial={
-                              reduceMotion ? false : { opacity: 0, y: 8 }
-                            }
-                            animate={{ opacity: 1, y: 0 }}
-                            transition={{
-                              ...TRANSITION.reveal,
-                              delay: reduceMotion ? 0 : idx * 0.05,
-                            }}
-                            className="flex items-start gap-3 text-sm"
-                          >
-                            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-sand font-bold text-ink tabular-nums">
-                              {Number(layer.step)}.
-                            </span>
-                            <div>
-                              <p className="font-semibold text-ink">
-                                {layer.title}
-                              </p>
-                              <p className="mt-0.5 leading-relaxed text-muted">
-                                {layer.detail}
-                              </p>
-                            </div>
-                          </motion.li>
-                        ))}
-                      </ol>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
+                          <div className="pb-5 pl-[54px] pr-2">
+                            <p className="text-sm leading-relaxed text-muted">
+                              {layer.detail}
+                            </p>
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
