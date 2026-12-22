@@ -1,12 +1,15 @@
 import { NextResponse } from "next/server";
-import { trackOrder } from "@/lib/store-repo";
+import { getAuthenticatedUser, trackOrder } from "@/lib/store-repo";
 
 export async function GET(request) {
   try {
+    const user = await getAuthenticatedUser();
     const { searchParams } = new URL(request.url);
     const code = searchParams.get("code");
     const wa = searchParams.get("wa");
-    const { order, settings } = await trackOrder(code, wa);
+    const { order, settings } = await trackOrder(code, wa, {
+      userId: user?.id || null,
+    });
     return NextResponse.json({
       order,
       paymentInfo: {

@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { readImageFromFormData } from "@/lib/media-storage";
-import { attachPaymentProof } from "@/lib/store-repo";
+import { attachPaymentProof, getAuthenticatedUser } from "@/lib/store-repo";
 
 export async function POST(request) {
   try {
+    const user = await getAuthenticatedUser();
     const formData = await request.formData();
     const orderCode = formData.get("orderCode");
     const whatsapp = formData.get("whatsapp");
@@ -16,6 +17,7 @@ export async function POST(request) {
     const { order } = await attachPaymentProof({
       orderCode,
       whatsapp,
+      userId: user?.id || null,
       fileBuffer,
       mimeType,
     });

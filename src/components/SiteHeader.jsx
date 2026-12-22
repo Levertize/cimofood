@@ -21,30 +21,57 @@ import {
   useRecentOrders,
 } from "@/lib/recent-orders";
 import { OrderCountdown } from "./OrderCountdown";
+import { useAuth } from "./AuthProvider";
 import { useCart } from "./CartProvider";
 import { ThemeToggle } from "./ThemeToggle";
 
-const NAV_ITEMS = [
-  { href: "/", label: "Beranda" },
-  { href: "/katalog", label: "Katalog" },
-  { href: "/cek-pesanan", label: "Cek Pesanan" },
-];
+function getUserInitials(user) {
+  const base = String(user?.fullName || user?.email || "CF").trim();
+  const parts = base.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return base.slice(0, 2).toUpperCase();
+}
+
+function getFirstName(user) {
+  const name = String(user?.fullName || "").trim();
+  if (name) return name.split(/\s+/)[0];
+  const email = String(user?.email || "").trim();
+  return email ? email.split("@")[0] : "Akun";
+}
 
 export function SiteHeader() {
   const pathname = usePathname();
   const router = useRouter();
+  const {
+    user,
+    loading: authLoading,
+    accountOrderSummaries,
+    refreshAccountOrders,
+    logout,
+  } = useAuth();
   const { totalCount, cartPulse, setDrawerOpen } = useCart();
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
-  const recentOrders = useRecentOrders();
+  const localRecentOrders = useRecentOrders();
   const notifications = useOrderNotifications();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
 
   const notifWrapRef = useRef(null);
+  const accountWrapRef = useRef(null);
   const activeOrdersRef = useRef([]);
 
-  const activeOrders = recentOrders.filter(
+  const trackedOrders = user ? accountOrderSummaries : localRecentOrders;
+  const navItems = [
+    { href: "/", label: "Beranda" },
+    { href: "/katalog", label: "Katalog" },
+    { href: "/cek-pesanan", label: user ? "Pesanan Saya" : "Cek Pesanan" },
+  ];
+
+  const activeOrders = trackedOrders.filter(
     (item) => !["selesai", "dibatalkan"].includes(item.status)
   );
   const unpaidOrders = activeOrders.filter(
@@ -75,14 +102,28 @@ export function SiteHeader() {
   }, [activeOrders]);
 
   useEffect(() => {
-    if (!notifOpen) return undefined;
+    if (!notifOpen && !accountOpen) return undefined;
     function handleOutsideClick(e) {
-      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
+      if (
+        notifOpen &&
+        notifWrapRef.current &&
+        !notifWrapRef.current.contains(e.target)
+      ) {
         setNotifOpen(false);
+      }
+      if (
+        accountOpen &&
+        accountWrapRef.current &&
+        !accountWrapRef.current.contains(e.target)
+      ) {
+        setAccountOpen(false);
       }
     }
     function handleKeyDown(e) {
-      if (e.key === "Escape") setNotifOpen(false);
+      if (e.key === "Escape") {
+        setNotifOpen(false);
+        setAccountOpen(false);
+      }
     }
     document.addEventListener("mousedown", handleOutsideClick);
     window.addEventListener("keydown", handleKeyDown);
@@ -90,21 +131,31 @@ export function SiteHeader() {
       document.removeEventListener("mousedown", handleOutsideClick);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [notifOpen]);
+  }, [notifOpen, accountOpen]);
 
   // Periodically sync active buyer orders so status transitions trigger instant alerts.
   useEffect(() => {
-    if (activeOrders.length === 0) return undefined;
+    if (!user && activeOrders.length === 0) return undefined;
     let cancelled = false;
 
     async function runSync() {
       if (cancelled || document.visibilityState === "hidden") return;
-      const targets = activeOrdersRef.current;
-      if (targets.length === 0) return;
-      const { notifications: newNotifs } = await syncRecentOrderStatuses(
-        targets,
-        { notifyOnChange: true }
-      );
+      let newNotifs = [];
+
+      if (user?.id) {
+        const synced = await refreshAccountOrders(user, {
+          notifyOnChange: true,
+        });
+        newNotifs = synced.notifications || [];
+      } else {
+        const targets = activeOrdersRef.current;
+        if (targets.length === 0) return;
+        const synced = await syncRecentOrderStatuses(targets, {
+          notifyOnChange: true,
+        });
+        newNotifs = synced.notifications || [];
+      }
+
       if (cancelled || !newNotifs.length) return;
       for (const notif of newNotifs) {
         toast.info(notif.title, {
@@ -135,7 +186,14 @@ export function SiteHeader() {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [activeOrders.length, router]);
+  }, [user, activeOrders.length, refreshAccountOrders, router]);
+
+  async function handleHeaderLogout() {
+    setAccountOpen(false);
+    setMobileMenuOpen(false);
+    await logout();
+    router.refresh();
+  }
 
   function getBannerCtaText(status) {
     if (isUnpaidOrderStatus(status)) return "Bayar QRIS & Kirim Bukti";
@@ -161,7 +219,7 @@ export function SiteHeader() {
           aria-label="Navigasi utama"
           className="hidden md:flex items-center gap-2"
         >
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = pathname === item.href;
             return (
               <Link
@@ -333,6 +391,134 @@ export function SiteHeader() {
 
           <ThemeToggle />
 
+          <div ref={accountWrapRef} className="relative hidden sm:block">
+            {authLoading ? (
+              <span
+                aria-hidden="true"
+                className="inline-block h-11 w-20 rounded-full border border-subtle bg-sand/70"
+              />
+            ) : user ? (
+              <>
+                <motion.button
+                  type="button"
+                  onClick={() => {
+                    setAccountOpen((prev) => !prev);
+                    setNotifOpen(false);
+                  }}
+                  aria-expanded={accountOpen}
+                  aria-label={`Menu akun ${user.fullName || user.email}`}
+                  {...pressProps}
+                  className="min-h-11 inline-flex items-center gap-2 rounded-full border border-control bg-surface pl-1.5 pr-3.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
+                >
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-forest text-[11px] font-bold text-white">
+                    {getUserInitials(user)}
+                  </span>
+                  <span className="max-w-24 truncate">
+                    {getFirstName(user)}
+                  </span>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                    className={`text-muted transition-transform ${
+                      accountOpen ? "rotate-180" : ""
+                    }`}
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </motion.button>
+
+                <AnimatePresence>
+                  {accountOpen && (
+                    <motion.div
+                      initial={
+                        reduceMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, y: 6, scale: 0.98 }
+                      }
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={
+                        reduceMotion
+                          ? { opacity: 0 }
+                          : { opacity: 0, y: 4, scale: 0.98 }
+                      }
+                      transition={{
+                        duration: reduceMotion ? 0 : 0.16,
+                        ease: EASE.out,
+                      }}
+                      role="menu"
+                      aria-label="Menu akun pembeli"
+                      className="absolute right-0 top-full z-50 mt-2 w-64 rounded-2xl border border-control bg-surface p-2 shadow-xl"
+                    >
+                      <div className="border-b border-subtle px-3 py-2.5">
+                        <p className="truncate text-sm font-bold text-ink">
+                          {user.fullName || "Akun Pembeli"}
+                        </p>
+                        <p className="truncate text-xs text-muted">
+                          {user.email}
+                        </p>
+                      </div>
+                      <div className="mt-1.5 space-y-1">
+                        <Link
+                          href="/akun"
+                          role="menuitem"
+                          onClick={() => setAccountOpen(false)}
+                          className="min-h-10 flex items-center rounded-xl px-3 text-sm font-medium text-ink hover:bg-sand transition-colors"
+                        >
+                          Profil &amp; Alamat
+                        </Link>
+                        <Link
+                          href="/cek-pesanan"
+                          role="menuitem"
+                          onClick={() => setAccountOpen(false)}
+                          className="min-h-10 flex items-center justify-between rounded-xl px-3 text-sm font-medium text-ink hover:bg-sand transition-colors"
+                        >
+                          <span>Pesanan Saya</span>
+                          {activeOrders.length > 0 && (
+                            <span className="rounded-full bg-forest px-2 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                              {activeOrders.length}
+                            </span>
+                          )}
+                        </Link>
+                        {user.isAdmin && (
+                          <Link
+                            href="/admin"
+                            role="menuitem"
+                            onClick={() => setAccountOpen(false)}
+                            className="min-h-10 flex items-center rounded-xl px-3 text-sm font-semibold text-forest hover:bg-sand transition-colors"
+                          >
+                            Dasbor Admin
+                          </Link>
+                        )}
+                      </div>
+                      <div className="mt-1.5 border-t border-subtle pt-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleHeaderLogout}
+                          className="min-h-10 w-full rounded-xl px-3 text-left text-sm font-semibold text-chili-hover hover:bg-sand transition-colors"
+                        >
+                          Keluar
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </>
+            ) : (
+              <Link
+                href="/masuk"
+                className="min-h-11 inline-flex items-center rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
+              >
+                Masuk
+              </Link>
+            )}
+          </div>
+
           <motion.button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -380,8 +566,14 @@ export function SiteHeader() {
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-nav-panel"
             {...pressProps}
-            className="md:hidden min-h-11 inline-flex items-center gap-1 rounded-md border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
+            className="md:hidden min-h-11 inline-flex items-center gap-1.5 rounded-md border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
           >
+            {user && (
+              <span
+                className="h-2 w-2 rounded-full bg-forest"
+                aria-hidden="true"
+              />
+            )}
             <span>{mobileMenuOpen ? "Tutup" : "Menu"}</span>
           </motion.button>
         </div>
@@ -405,30 +597,99 @@ export function SiteHeader() {
             transition={{ duration: reduceMotion ? 0 : 0.22, ease: EASE.out }}
             className="overflow-hidden border-t border-subtle bg-surface md:hidden"
           >
-            <ul className="flex flex-col gap-1.5 px-4 py-3">
-              {NAV_ITEMS.map((item) => {
-                const active = pathname === item.href;
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={`min-h-11 flex items-center justify-between rounded-md px-3 text-base font-semibold ${
-                        active ? "bg-sand text-ink" : "text-muted hover:bg-sand"
-                      }`}
-                    >
-                      <span>{item.label}</span>
-                      {item.href === "/cek-pesanan" &&
-                        activeOrders.length > 0 && (
-                          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-2 py-0.5 text-xs font-bold text-white tabular-nums">
-                            {activeOrders.length}
-                          </span>
-                        )}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="space-y-3 px-4 py-3">
+              <div className="rounded-xl border border-subtle bg-canvas p-3">
+                {user ? (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2.5">
+                      <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-forest text-xs font-bold text-white">
+                        {getUserInitials(user)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-ink">
+                          {user.fullName || "Akun Pembeli"}
+                        </p>
+                        <p className="truncate text-xs text-muted">
+                          {user.email}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Link
+                        href="/akun"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="min-h-9 inline-flex items-center rounded-full border border-control bg-surface px-3.5 text-xs font-semibold text-ink"
+                      >
+                        Profil &amp; Alamat
+                      </Link>
+                      {user.isAdmin && (
+                        <Link
+                          href="/admin"
+                          onClick={() => setMobileMenuOpen(false)}
+                          className="min-h-9 inline-flex items-center rounded-full bg-ink px-3.5 text-xs font-semibold text-canvas"
+                        >
+                          Dasbor Admin
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={handleHeaderLogout}
+                        className="min-h-9 inline-flex items-center rounded-full border border-control bg-surface px-3.5 text-xs font-semibold text-chili-hover"
+                      >
+                        Keluar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-muted">
+                      Masuk agar pesanan &amp; alamat tersimpan rapi.
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Link
+                        href="/masuk"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="min-h-9 inline-flex items-center rounded-full bg-chili px-4 text-xs font-semibold text-white"
+                      >
+                        Masuk
+                      </Link>
+                      <Link
+                        href="/daftar"
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="min-h-9 inline-flex items-center rounded-full border border-control bg-surface px-3.5 text-xs font-semibold text-ink"
+                      >
+                        Daftar
+                      </Link>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <ul className="flex flex-col gap-1.5">
+                {navItems.map((item) => {
+                  const active = pathname === item.href;
+                  return (
+                    <li key={item.href}>
+                      <Link
+                        href={item.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`min-h-11 flex items-center justify-between rounded-md px-3 text-base font-semibold ${
+                          active ? "bg-sand text-ink" : "text-muted hover:bg-sand"
+                        }`}
+                      >
+                        <span>{item.label}</span>
+                        {item.href === "/cek-pesanan" &&
+                          activeOrders.length > 0 && (
+                            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-2 py-0.5 text-xs font-bold text-white tabular-nums">
+                              {activeOrders.length}
+                            </span>
+                          )}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           </motion.nav>
         )}
       </AnimatePresence>

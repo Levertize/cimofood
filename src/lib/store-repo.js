@@ -508,7 +508,9 @@ export async function getSiteSettings() {
   }
 }
 
-export async function createOrder(input) {
+export async function createOrder(input, options = {}) {
+  const userId = options?.userId || null;
+  const saveDefaultAddress = Boolean(input.saveDefaultAddress);
   const customerName = String(input.customerName || "").trim();
   const customerWhatsapp = normalizeWhatsapp(input.customerWhatsapp);
   const rawShippingAddress = String(input.shippingAddress || "").trim();
@@ -645,6 +647,7 @@ export async function createOrder(input) {
       packing_proof_url: null,
       referral_code: referralCode,
       notes: notes || null,
+      user_id: userId,
       created_at: nowIso,
       updated_at: nowIso,
       items: orderItems,
@@ -676,6 +679,7 @@ export async function createOrder(input) {
       cancel_reason: null,
       referral_code: referralCode,
       notes: notes || null,
+      user_id: userId,
     })
     .select("*")
     .single();
@@ -699,13 +703,43 @@ export async function createOrder(input) {
     throw new Error(itemsErr.message);
   }
 
+  if (userId) {
+    try {
+      const { data: existingProfile } = await admin
+        .from("profiles")
+        .select("id, full_name, whatsapp, default_address")
+        .eq("id", userId)
+        .maybeSingle();
+
+      const shouldUpdateAddress =
+        saveDefaultAddress || !String(existingProfile?.default_address || "").trim();
+      const nextFullName =
+        String(existingProfile?.full_name || "").trim() || customerName;
+      const nextWhatsapp =
+        String(existingProfile?.whatsapp || "").trim() || customerWhatsapp;
+      const nextAddress = shouldUpdateAddress
+        ? shippingAddress
+        : existingProfile?.default_address || "";
+
+      await admin.from("profiles").upsert({
+        id: userId,
+        full_name: nextFullName,
+        whatsapp: nextWhatsapp,
+        default_address: nextAddress,
+      });
+    } catch {
+      // Abaikan sinkronisasi profil agar pesanan tetap berhasil dibuat
+    }
+  }
+
   return { order: { ...orderRow, items: orderItems }, settings };
 }
 
-export async function trackOrder(orderCode, whatsapp) {
+export async function trackOrder(orderCode, whatsapp, options = {}) {
+  const userId = options?.userId || null;
   const cleanCode = String(orderCode || "").trim().toUpperCase();
   const cleanWa = normalizeWhatsapp(whatsapp);
-  if (!cleanCode || !cleanWa) {
+  if (!cleanCode || (!cleanWa && !userId)) {
     throw new Error("Masukkan kode pesanan dan nomor WhatsApp.");
   }
 
@@ -716,11 +750,11 @@ export async function trackOrder(orderCode, whatsapp) {
     if (expireOverdueLocalOrders(db)) {
       await writeLocalDb(db);
     }
-    const found = db.orders.find(
-      (o) =>
-        o.order_code.toUpperCase() === cleanCode &&
-        normalizeWhatsapp(o.customer_whatsapp) === cleanWa
-    );
+    const found = db.orders.find((o) => {
+      if (o.order_code.toUpperCase() !== cleanCode) return false;
+      if (userId && o.user_id && o.user_id === userId) return true;
+      return Boolean(cleanWa && normalizeWhatsapp(o.customer_whatsapp) === cleanWa);
+    });
     if (!found) {
       throw new Error(
         "Pesanan tidak ditemukan. Periksa kembali kode pesanan dan nomor WhatsApp."
@@ -730,14 +764,21 @@ export async function trackOrder(orderCode, whatsapp) {
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: order, error } = await admin
+  const { data: candidate, error } = await admin
     .from("orders")
     .select("*, order_items(*)")
     .eq("order_code", cleanCode)
-    .eq("customer_whatsapp", cleanWa)
     .maybeSingle();
 
   if (error) throw new Error(error.message);
+  const ownsOrder = Boolean(userId && candidate?.user_id === userId);
+  const waMatches = Boolean(
+    cleanWa &&
+      candidate &&
+      normalizeWhatsapp(candidate.customer_whatsapp) === cleanWa
+  );
+  const order = candidate && (ownsOrder || waMatches) ? candidate : null;
+
   if (!order) {
     throw new Error(
       "Pesanan tidak ditemukan. Periksa kembali kode pesanan dan nomor WhatsApp."
@@ -764,6 +805,7 @@ export async function trackOrder(orderCode, whatsapp) {
 export async function attachPaymentProof({
   orderCode,
   whatsapp,
+  userId = null,
   fileBuffer,
   mimeType,
 }) {
@@ -776,13 +818,13 @@ export async function attachPaymentProof({
     if (expireOverdueLocalOrders(db)) {
       await writeLocalDb(db);
     }
-    const idx = db.orders.findIndex(
-      (o) =>
-        o.order_code.toUpperCase() === cleanCode &&
-        normalizeWhatsapp(o.customer_whatsapp) === cleanWa
-    );
+    const idx = db.orders.findIndex((o) => {
+      if (o.order_code.toUpperCase() !== cleanCode) return false;
+      if (o.user_id) return Boolean(userId && o.user_id === userId);
+      return Boolean(cleanWa && normalizeWhatsapp(o.customer_whatsapp) === cleanWa);
+    });
     if (idx === -1) {
-      throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
+      throw new Error("Pesanan tidak ditemukan atau bukan milik akun ini.");
     }
     const current = db.orders[idx];
     if (current.status === "dibatalkan") {
@@ -805,17 +847,26 @@ export async function attachPaymentProof({
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: existing, error: findErr } = await admin
+  const { data: candidate, error: findErr } = await admin
     .from("orders")
     .select("*")
     .eq("order_code", cleanCode)
-    .eq("customer_whatsapp", cleanWa)
     .maybeSingle();
 
   if (findErr) throw new Error(findErr.message);
-  if (!existing) {
+  if (!candidate) {
+    throw new Error("Pesanan tidak ditemukan untuk kode ini.");
+  }
+  if (candidate.user_id) {
+    if (!userId || candidate.user_id !== userId) {
+      throw new Error(
+        "Silakan masuk dengan akun pemilik pesanan ini untuk mengunggah bukti pembayaran."
+      );
+    }
+  } else if (!cleanWa || normalizeWhatsapp(candidate.customer_whatsapp) !== cleanWa) {
     throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
   }
+  const existing = candidate;
 
   if (isOrderPaymentExpired(existing)) {
     await expireOverdueSupabaseOrders(admin, existing.id);
@@ -870,11 +921,15 @@ export async function attachPaymentProof({
 /**
  * Cancels an unpaid order on behalf of the buyer and immediately restores variant stock.
  */
-export async function cancelOrderByBuyer({ orderCode, whatsapp }) {
+export async function cancelOrderByBuyer({
+  orderCode,
+  whatsapp,
+  userId = null,
+}) {
   const cleanCode = String(orderCode || "").trim().toUpperCase();
   const cleanWa = normalizeWhatsapp(whatsapp);
-  if (!cleanCode || !cleanWa) {
-    throw new Error("Kode pesanan dan nomor WhatsApp wajib disertakan.");
+  if (!cleanCode || (!cleanWa && !userId)) {
+    throw new Error("Kode pesanan wajib disertakan.");
   }
 
   const buyerCancelReason = "Dibatalkan oleh pembeli sebelum pembayaran.";
@@ -885,13 +940,13 @@ export async function cancelOrderByBuyer({ orderCode, whatsapp }) {
     if (expireOverdueLocalOrders(db)) {
       await writeLocalDb(db);
     }
-    const idx = db.orders.findIndex(
-      (o) =>
-        o.order_code.toUpperCase() === cleanCode &&
-        normalizeWhatsapp(o.customer_whatsapp) === cleanWa
-    );
+    const idx = db.orders.findIndex((o) => {
+      if (o.order_code.toUpperCase() !== cleanCode) return false;
+      if (o.user_id) return Boolean(userId && o.user_id === userId);
+      return Boolean(cleanWa && normalizeWhatsapp(o.customer_whatsapp) === cleanWa);
+    });
     if (idx === -1) {
-      throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
+      throw new Error("Pesanan tidak ditemukan atau bukan milik akun ini.");
     }
     const existing = db.orders[idx];
     if (existing.status === "dibatalkan") {
@@ -922,17 +977,27 @@ export async function cancelOrderByBuyer({ orderCode, whatsapp }) {
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: existing, error: findErr } = await admin
+  const { data: candidate, error: findErr } = await admin
     .from("orders")
     .select("*, order_items(*)")
     .eq("order_code", cleanCode)
-    .eq("customer_whatsapp", cleanWa)
     .maybeSingle();
 
   if (findErr) throw new Error(findErr.message);
-  if (!existing) {
+  if (!candidate) {
+    throw new Error("Pesanan tidak ditemukan.");
+  }
+  if (candidate.user_id) {
+    if (!userId || candidate.user_id !== userId) {
+      throw new Error(
+        "Silakan masuk dengan akun pemilik pesanan ini untuk membatalkan pesanan."
+      );
+    }
+  } else if (!cleanWa || normalizeWhatsapp(candidate.customer_whatsapp) !== cleanWa) {
     throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
   }
+  const existing = candidate;
+
   if (existing.status === "dibatalkan") {
     return { order: await enrichOrderWithMedia(admin, existing) };
   }
@@ -977,24 +1042,28 @@ export async function cancelOrderByBuyer({ orderCode, whatsapp }) {
 }
 
 /**
- * Marks a shipped order as received/completed by the buyer verified by order code + WhatsApp.
+ * Marks a shipped order as received/completed by the buyer verified by account ownership or order code + WhatsApp.
  */
-export async function confirmOrderReceipt({ orderCode, whatsapp }) {
+export async function confirmOrderReceipt({
+  orderCode,
+  whatsapp,
+  userId = null,
+}) {
   const cleanCode = String(orderCode || "").trim().toUpperCase();
   const cleanWa = normalizeWhatsapp(whatsapp);
-  if (!cleanCode || !cleanWa) {
-    throw new Error("Kode pesanan dan nomor WhatsApp wajib disertakan.");
+  if (!cleanCode || (!cleanWa && !userId)) {
+    throw new Error("Kode pesanan wajib disertakan.");
   }
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
-    const idx = db.orders.findIndex(
-      (o) =>
-        o.order_code.toUpperCase() === cleanCode &&
-        normalizeWhatsapp(o.customer_whatsapp) === cleanWa
-    );
+    const idx = db.orders.findIndex((o) => {
+      if (o.order_code.toUpperCase() !== cleanCode) return false;
+      if (o.user_id) return Boolean(userId && o.user_id === userId);
+      return Boolean(cleanWa && normalizeWhatsapp(o.customer_whatsapp) === cleanWa);
+    });
     if (idx === -1) {
-      throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
+      throw new Error("Pesanan tidak ditemukan atau bukan milik akun ini.");
     }
     const existing = db.orders[idx];
     if (existing.status === "selesai") {
@@ -1012,17 +1081,27 @@ export async function confirmOrderReceipt({ orderCode, whatsapp }) {
   }
 
   const admin = createSupabaseAdminClient();
-  const { data: existing, error: findErr } = await admin
+  const { data: candidate, error: findErr } = await admin
     .from("orders")
     .select("*, order_items(*)")
     .eq("order_code", cleanCode)
-    .eq("customer_whatsapp", cleanWa)
     .maybeSingle();
 
   if (findErr) throw new Error(findErr.message);
-  if (!existing) {
+  if (!candidate) {
+    throw new Error("Pesanan tidak ditemukan.");
+  }
+  if (candidate.user_id) {
+    if (!userId || candidate.user_id !== userId) {
+      throw new Error(
+        "Silakan masuk dengan akun pemilik pesanan ini untuk mengonfirmasi penerimaan."
+      );
+    }
+  } else if (!cleanWa || normalizeWhatsapp(candidate.customer_whatsapp) !== cleanWa) {
     throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
   }
+  const existing = candidate;
+
   if (existing.status === "selesai") {
     return { order: await enrichOrderWithMedia(admin, existing) };
   }
@@ -1077,10 +1156,11 @@ export async function signInAdmin({ email, password }) {
     return { email: "preview-admin@cimofood.local", isPreviewMode: true };
   }
 
+  let supabase;
   let data;
   let error;
   try {
-    const supabase = await createSupabaseServerClient();
+    supabase = await createSupabaseServerClient();
     const res = await supabase.auth.signInWithPassword({
       email: String(email || "").trim().toLowerCase(),
       password: String(password || ""),
@@ -1155,6 +1235,345 @@ export async function signOutAdmin() {
   await supabase.auth.signOut();
 }
 
+function normalizeCustomerEmail(raw) {
+  return String(raw || "").trim().toLowerCase();
+}
+
+function isValidCustomerEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function formatCustomerSession(user, profile) {
+  if (!user) return null;
+  return {
+    id: user.id,
+    email: user.email || "",
+    isAdmin: isAuthorizedAdminUser(user),
+    fullName:
+      String(profile?.full_name || user.user_metadata?.full_name || "").trim(),
+    whatsapp:
+      String(profile?.whatsapp || user.user_metadata?.whatsapp || "").trim(),
+    defaultAddress: String(profile?.default_address || "").trim(),
+    createdAt: user.created_at || null,
+  };
+}
+
+export async function getAuthenticatedUser() {
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
+
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data?.user) return null;
+
+    const admin = createSupabaseAdminClient();
+    const { data: profile } = await admin
+      .from("profiles")
+      .select("id, full_name, whatsapp, default_address")
+      .eq("id", data.user.id)
+      .maybeSingle();
+
+    return formatCustomerSession(data.user, profile);
+  } catch {
+    return null;
+  }
+}
+
+export async function registerCustomer({
+  fullName,
+  email,
+  whatsapp,
+  password,
+  defaultAddress = "",
+}) {
+  const cleanName = String(fullName || "").trim();
+  const cleanEmail = normalizeCustomerEmail(email);
+  const cleanWa = normalizeWhatsapp(whatsapp);
+  const cleanPassword = String(password || "");
+  const cleanAddress = String(defaultAddress || "").trim();
+
+  if (cleanName.length < 2) {
+    throw new Error("Nama lengkap wajib diisi minimal 2 karakter.");
+  }
+  if (!isValidCustomerEmail(cleanEmail)) {
+    throw new Error("Format alamat email tidak valid.");
+  }
+  if (!cleanWa || cleanWa.length < 9) {
+    throw new Error("Nomor HP / WhatsApp tidak valid (minimal 9 digit).");
+  }
+  if (cleanPassword.length < 6) {
+    throw new Error("Kata sandi minimal 6 karakter.");
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error("Layanan akun belum tersambung ke Supabase.");
+  }
+
+  const admin = createSupabaseAdminClient();
+  let created;
+  let createErr;
+  try {
+    const res = await admin.auth.admin.createUser({
+      email: cleanEmail,
+      password: cleanPassword,
+      email_confirm: true,
+      user_metadata: {
+        full_name: cleanName,
+        whatsapp: cleanWa,
+      },
+    });
+    created = res.data;
+    createErr = res.error;
+  } catch (err) {
+    if (isSupabaseNetworkError(err)) {
+      throw new Error(
+        "Database Supabase sedang tidak terjangkau. Coba beberapa saat lagi."
+      );
+    }
+    throw err;
+  }
+
+  if (createErr || !created?.user) {
+    const msg = String(createErr?.message || "").toLowerCase();
+    if (
+      msg.includes("already been registered") ||
+      msg.includes("already exists") ||
+      msg.includes("duplicate")
+    ) {
+      throw new Error("Email ini sudah terdaftar. Silakan langsung masuk.");
+    }
+    throw new Error(createErr?.message || "Gagal mendaftarkan akun.");
+  }
+
+  const profilePayload = {
+    id: created.user.id,
+    full_name: cleanName,
+    whatsapp: cleanWa,
+    default_address: cleanAddress,
+  };
+  await admin.from("profiles").upsert(profilePayload);
+
+  const supabase = await createSupabaseServerClient();
+  const { error: signInErr } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
+    password: cleanPassword,
+  });
+  if (signInErr) {
+    throw new Error(
+      "Akun berhasil dibuat, namun sesi otomatis gagal dimulai. Silakan masuk manual."
+    );
+  }
+
+  return {
+    user: formatCustomerSession(created.user, profilePayload),
+  };
+}
+
+export async function signInCustomer({ email, password }) {
+  const cleanEmail = normalizeCustomerEmail(email);
+  const cleanPassword = String(password || "");
+  if (!isValidCustomerEmail(cleanEmail)) {
+    throw new Error("Masukkan alamat email yang valid.");
+  }
+  if (!cleanPassword) {
+    throw new Error("Masukkan kata sandi akunmu.");
+  }
+  if (!isSupabaseConfigured()) {
+    throw new Error("Layanan akun belum tersambung ke Supabase.");
+  }
+
+  const supabase = await createSupabaseServerClient();
+  let data;
+  let error;
+  try {
+    const res = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password: cleanPassword,
+    });
+    data = res.data;
+    error = res.error;
+  } catch (err) {
+    if (isSupabaseNetworkError(err)) {
+      throw new Error(
+        "Database Supabase sedang tidak terjangkau. Coba beberapa saat lagi."
+      );
+    }
+    throw err;
+  }
+
+  if (error || !data?.user) {
+    const code = String(error?.code || "").toLowerCase();
+    const msg = String(error?.message || "").toLowerCase();
+    if (
+      code === "invalid_credentials" ||
+      msg.includes("invalid login credentials")
+    ) {
+      throw new Error("Email atau kata sandi salah.");
+    }
+    if (
+      code === "email_not_confirmed" ||
+      msg.includes("email not confirmed")
+    ) {
+      throw new Error("Email akun belum terkonfirmasi.");
+    }
+    throw new Error(error?.message || "Gagal masuk ke akun.");
+  }
+
+  const admin = createSupabaseAdminClient();
+  if (
+    isAuthorizedAdminUser(data.user) &&
+    data.user?.app_metadata?.role !== "admin"
+  ) {
+    try {
+      await admin.auth.admin.updateUserById(data.user.id, {
+        app_metadata: { ...(data.user.app_metadata || {}), role: "admin" },
+      });
+    } catch {
+      // Abaikan jika sinkronisasi metadata admin gagal sementara
+    }
+  }
+
+  let { data: profile } = await admin
+    .from("profiles")
+    .select("id, full_name, whatsapp, default_address")
+    .eq("id", data.user.id)
+    .maybeSingle();
+
+  if (!profile) {
+    const fallbackName =
+      String(data.user.user_metadata?.full_name || "").trim() ||
+      cleanEmail.split("@")[0];
+    const fallbackWa = String(data.user.user_metadata?.whatsapp || "").trim();
+    const { data: createdProfile } = await admin
+      .from("profiles")
+      .upsert({
+        id: data.user.id,
+        full_name: fallbackName,
+        whatsapp: fallbackWa,
+        default_address: "",
+      })
+      .select("id, full_name, whatsapp, default_address")
+      .maybeSingle();
+    profile = createdProfile;
+  }
+
+  return {
+    user: formatCustomerSession(data.user, profile),
+  };
+}
+
+export async function signOutCustomer() {
+  if (!isSupabaseConfigured()) return;
+  const supabase = await createSupabaseServerClient();
+  await supabase.auth.signOut();
+}
+
+export async function updateCustomerProfile(
+  userId,
+  { fullName, whatsapp, defaultAddress = "" }
+) {
+  if (!userId) {
+    throw new Error("Sesi akun tidak ditemukan. Silakan masuk ulang.");
+  }
+  const cleanName = String(fullName || "").trim();
+  const cleanWa = normalizeWhatsapp(whatsapp);
+  const cleanAddress = String(defaultAddress || "").trim();
+
+  if (cleanName.length < 2) {
+    throw new Error("Nama lengkap wajib diisi minimal 2 karakter.");
+  }
+  if (!cleanWa || cleanWa.length < 9) {
+    throw new Error("Nomor HP / WhatsApp tidak valid (minimal 9 digit).");
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { error: upsertErr } = await admin.from("profiles").upsert({
+    id: userId,
+    full_name: cleanName,
+    whatsapp: cleanWa,
+    default_address: cleanAddress,
+  });
+  if (upsertErr) throw new Error(upsertErr.message);
+
+  try {
+    await admin.auth.admin.updateUserById(userId, {
+      user_metadata: {
+        full_name: cleanName,
+        whatsapp: cleanWa,
+      },
+    });
+  } catch {
+    // Profil utama di tabel profiles sudah tersimpan
+  }
+
+  const refreshed = await getAuthenticatedUser();
+  return { user: refreshed };
+}
+
+export async function changeCustomerPassword({
+  currentPassword,
+  newPassword,
+}) {
+  const user = await getAuthenticatedUser();
+  if (!user) {
+    throw new Error("Silakan masuk terlebih dahulu.");
+  }
+  const oldPass = String(currentPassword || "");
+  const nextPass = String(newPassword || "");
+  if (!oldPass) {
+    throw new Error("Masukkan kata sandi saat ini.");
+  }
+  if (nextPass.length < 6) {
+    throw new Error("Kata sandi baru minimal 6 karakter.");
+  }
+  if (oldPass === nextPass) {
+    throw new Error("Kata sandi baru harus berbeda dari kata sandi saat ini.");
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error: verifyErr } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: oldPass,
+  });
+  if (verifyErr) {
+    throw new Error("Kata sandi saat ini tidak sesuai.");
+  }
+
+  const { error: updateErr } = await supabase.auth.updateUser({
+    password: nextPass,
+  });
+  if (updateErr) {
+    throw new Error(updateErr.message || "Gagal memperbarui kata sandi.");
+  }
+
+  return { ok: true };
+}
+
+export async function listUserOrders(userId) {
+  const { settings } = await getSiteSettings();
+  if (!userId || !isSupabaseConfigured()) {
+    return { orders: [], settings };
+  }
+
+  const admin = createSupabaseAdminClient();
+  await expireOverdueSupabaseOrders(admin);
+
+  const { data, error } = await admin
+    .from("orders")
+    .select("*, order_items(*)")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+
+  if (error) throw new Error(error.message);
+
+  const orders = await Promise.all(
+    (data || []).map((row) => enrichOrderWithMedia(admin, row))
+  );
+
+  return { orders, settings };
+}
+
 export async function listAdminOrders() {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -1176,8 +1595,34 @@ export async function listAdminOrders() {
 
   if (error) throw new Error(error.message);
 
+  const userEmailMap = new Map();
+  const hasLinkedUsers = (data || []).some((row) => Boolean(row.user_id));
+  if (hasLinkedUsers) {
+    try {
+      const { data: usersPage } = await admin.auth.admin.listUsers({
+        page: 1,
+        perPage: 200,
+      });
+      for (const u of usersPage?.users || []) {
+        if (u.id && u.email) {
+          userEmailMap.set(u.id, u.email);
+        }
+      }
+    } catch {
+      // Abaikan jika gagal memuat daftar email akun
+    }
+  }
+
   return Promise.all(
-    (data || []).map((row) => enrichOrderWithMedia(admin, row))
+    (data || []).map(async (row) => {
+      const enriched = await enrichOrderWithMedia(admin, row);
+      return {
+        ...enriched,
+        customer_account_email: row.user_id
+          ? userEmailMap.get(row.user_id) || null
+          : null,
+      };
+    })
   );
 }
 

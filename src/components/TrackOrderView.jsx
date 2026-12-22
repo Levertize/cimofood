@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { motion } from "motion/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { toast } from "sonner";
@@ -22,9 +23,11 @@ import {
 import {
   removeRecentOrder,
   syncRecentOrderStatuses,
+  toOrderSummaryItem,
   upsertRecentOrder,
   useRecentOrders,
 } from "@/lib/recent-orders";
+import { useAuth } from "./AuthProvider";
 import { OrderCountdown } from "./OrderCountdown";
 import { OrderProgressTracker } from "./motion/OrderProgressTracker";
 import { SlidingRupiah } from "./motion/MotionPrimitives";
@@ -63,12 +66,37 @@ function matchesRecentFilter(item, filterId) {
 }
 
 export function TrackOrderView({
+  initialUser = null,
+  initialAccountOrders = [],
+  initialPaymentInfo = null,
   initialCode = "",
   initialWa = "",
   initialResult = null,
   initialError = "",
 }) {
-  const recentOrders = useRecentOrders();
+  const { user, accountOrders: liveAccountOrders, refreshAccountOrders } =
+    useAuth();
+  const activeUser = user || initialUser;
+  const effectiveAccountOrders =
+    user && liveAccountOrders.length > 0
+      ? liveAccountOrders
+      : initialAccountOrders;
+  const localRecentOrders = useRecentOrders();
+  const recentOrders = useMemo(() => {
+    if (activeUser) {
+      return effectiveAccountOrders.map(toOrderSummaryItem).filter(Boolean);
+    }
+    return localRecentOrders;
+  }, [activeUser, effectiveAccountOrders, localRecentOrders]);
+  const accountOrderByCode = useMemo(() => {
+    const map = new Map();
+    for (const ord of effectiveAccountOrders) {
+      if (ord?.order_code) {
+        map.set(String(ord.order_code).trim().toUpperCase(), ord);
+      }
+    }
+    return map;
+  }, [effectiveAccountOrders]);
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
   const [recentGridRef] = useAutoAnimate({
@@ -121,34 +149,37 @@ export function TrackOrderView({
   }, [initialResult]);
 
   useEffect(() => {
-    if (syncedListRef.current || recentOrders.length === 0) return;
+    if (activeUser || syncedListRef.current || localRecentOrders.length === 0) {
+      return;
+    }
     syncedListRef.current = true;
-    syncRecentOrderStatuses(recentOrders, { notifyOnChange: true });
-  }, [recentOrders]);
+    syncRecentOrderStatuses(localRecentOrders, { notifyOnChange: true });
+  }, [activeUser, localRecentOrders]);
 
   // Auto-open the highest-priority active order when visiting /cek-pesanan without query params.
   useEffect(() => {
     if (
+      activeUser ||
       autoLoadedRef.current ||
       initialResult?.order ||
       initialCode ||
-      recentOrders.length === 0
+      localRecentOrders.length === 0
     ) {
       return;
     }
 
     const target =
-      recentOrders.find(
+      localRecentOrders.find(
         (item) =>
           isUnpaidOrderStatus(item.status) && item.paymentMethod !== "cod_tunai"
       ) ||
-      recentOrders.find((item) => item.status === "dikirim") ||
-      recentOrders.find((item) => item.status === "dikemas") ||
-      recentOrders.find((item) => item.status === "verifikasi_bayar") ||
-      recentOrders.find(
+      localRecentOrders.find((item) => item.status === "dikirim") ||
+      localRecentOrders.find((item) => item.status === "dikemas") ||
+      localRecentOrders.find((item) => item.status === "verifikasi_bayar") ||
+      localRecentOrders.find(
         (item) => !["selesai", "dibatalkan"].includes(item.status)
       ) ||
-      recentOrders[0];
+      localRecentOrders[0];
 
     if (!target?.orderCode || !target?.customerWhatsapp) return;
     autoLoadedRef.current = true;
@@ -178,7 +209,7 @@ export function TrackOrderView({
     return () => {
       cancelled = true;
     };
-  }, [initialCode, initialResult, recentOrders]);
+  }, [activeUser, initialCode, initialResult, localRecentOrders]);
 
   const activeOrderCode = result?.order?.order_code || "";
   const activeOrderWa = result?.order?.customer_whatsapp || "";
@@ -299,6 +330,9 @@ export function TrackOrderView({
         preserveOrder: true,
         notifyOnChange: true,
       });
+      if (activeUser?.id) {
+        refreshAccountOrders(activeUser, { notifyOnChange: false });
+      }
       setProofFile(null);
       if (proofInputRef.current) proofInputRef.current.value = "";
       setUploadMsg(
@@ -338,6 +372,9 @@ export function TrackOrderView({
         preserveOrder: true,
         notifyOnChange: true,
       });
+      if (activeUser?.id) {
+        refreshAccountOrders(activeUser, { notifyOnChange: false });
+      }
       setConfirmCancel(false);
       toast.success(`Pesanan ${data.order.order_code} dibatalkan`, {
         description: "Stok produk otomatis dikembalikan ke toko.",
@@ -375,6 +412,9 @@ export function TrackOrderView({
         preserveOrder: true,
         notifyOnChange: true,
       });
+      if (activeUser?.id) {
+        refreshAccountOrders(activeUser, { notifyOnChange: false });
+      }
       setReceiptMsg(
         "Terima kasih! Pesanan ditandai Selesai diterima dengan baik."
       );
@@ -446,25 +486,91 @@ export function TrackOrderView({
       </div>
 
       <div className="relative z-10 mx-auto max-w-4xl px-4 py-10 sm:px-6 space-y-8">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-forest">
-            Pesanan Saya &amp; Pelacakan
-          </p>
-          <h1 className="mt-1.5 font-display text-3xl font-bold tracking-[-0.02em] text-ink sm:text-4xl">
-            Cek Pesanan &amp; Pembayaran QRIS
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
-            Pantau setiap tahap pesanan mulai dari Belum Bayar, Verifikasi,
-            Sedang Dikemas 4 lapis beserta foto bukti packing, sampai Dikirim
-            dan Selesai.
-          </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-forest">
+              {activeUser ? "Pesanan Akun Terdaftar" : "Pesanan Saya & Pelacakan"}
+            </p>
+            <h1 className="mt-1.5 font-display text-3xl font-bold tracking-[-0.02em] text-ink sm:text-4xl">
+              {activeUser ? "Pesanan Saya" : "Cek Pesanan & Pembayaran QRIS"}
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-base">
+              {activeUser
+                ? `Semua pesanan akun ${activeUser.email} tersinkronisasi otomatis lintas perangkat, lengkap dengan countdown bayar QRIS dan foto bukti packing 4 lapis.`
+                : "Pantau setiap tahap pesanan mulai dari Belum Bayar, Verifikasi, Sedang Dikemas 4 lapis beserta foto bukti packing, sampai Dikirim dan Selesai."}
+            </p>
+          </div>
+          {activeUser && (
+            <Link
+              href="/akun"
+              className="min-h-11 inline-flex shrink-0 items-center justify-center rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
+            >
+              Kelola Profil &amp; Alamat
+            </Link>
+          )}
         </div>
+
+        {!activeUser && (
+          <section className="rounded-2xl border border-[var(--tint-forest-border)] bg-sand p-5 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="max-w-xl">
+                <p className="text-xs font-semibold uppercase tracking-[0.05em] text-forest">
+                  Sinkron Lintas Perangkat
+                </p>
+                <h2 className="mt-1 font-display text-xl font-bold text-ink">
+                  Masuk untuk Melihat Semua Pesananmu Otomatis
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-muted sm:text-sm">
+                  Dengan akun CimoFood, daftar pesanan, notifikasi status, dan
+                  foto packing tetap tersimpan meskipun kamu berganti HP atau
+                  laptop.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Link
+                  href="/masuk?next=/cek-pesanan"
+                  className="min-h-11 inline-flex items-center rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
+                >
+                  Masuk Akun
+                </Link>
+                <Link
+                  href="/daftar?next=/cek-pesanan"
+                  className="min-h-11 inline-flex items-center rounded-full border border-control bg-surface px-4 text-sm font-semibold text-ink hover:bg-canvas transition-colors"
+                >
+                  Daftar
+                </Link>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {activeUser && recentOrders.length === 0 && (
+          <section className="rounded-2xl border border-subtle bg-surface p-6 text-center space-y-3">
+            <h2 className="font-display text-xl font-bold text-ink">
+              Belum Ada Pesanan di Akun Ini
+            </h2>
+            <p className="mx-auto max-w-md text-sm text-muted">
+              Mulai pilih rasa dan ukuran Cimoring di katalog. Setiap pesanan
+              baru otomatis muncul di halaman ini.
+            </p>
+            <div>
+              <Link
+                href="/katalog"
+                className="min-h-11 inline-flex items-center rounded-full bg-chili px-6 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
+              >
+                Mulai Belanja di Katalog
+              </Link>
+            </div>
+          </section>
+        )}
 
         {recentOrders.length > 0 && (
           <section className="rounded-2xl border border-subtle bg-surface p-5 space-y-4">
             <div>
               <h2 className="text-sm font-bold text-ink">
-                Pesanan Kamu di Perangkat Ini ({recentOrders.length})
+                {activeUser
+                  ? `Daftar Pesanan Akun (${recentOrders.length})`
+                  : `Pesanan Kamu di Perangkat Ini (${recentOrders.length})`}
               </h2>
               <p className="text-xs text-muted">
                 Filter berdasarkan tahap pesanan, lalu klik kode pesanan untuk
@@ -531,12 +637,24 @@ export function TrackOrderView({
                     >
                       <button
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          const cached = accountOrderByCode.get(
+                            item.orderCode.toUpperCase()
+                          );
+                          if (cached && initialPaymentInfo) {
+                            setCode(cached.order_code);
+                            setWa(cached.customer_whatsapp);
+                            setResult({
+                              order: cached,
+                              paymentInfo: initialPaymentInfo,
+                            });
+                          }
                           fetchAndSelectOrder(
                             item.orderCode,
-                            item.customerWhatsapp
-                          )
-                        }
+                            item.customerWhatsapp,
+                            { preserveOrder: true }
+                          );
+                        }}
                         className="min-w-0 flex-1 text-left"
                       >
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -557,20 +675,22 @@ export function TrackOrderView({
                         </p>
                       </button>
 
-                      <motion.button
-                        type="button"
-                        onClick={() => {
-                          removeRecentOrder(item.orderCode);
-                          toast(
-                            `Kode ${item.orderCode} dihapus dari perangkat ini`
-                          );
-                        }}
-                        aria-label={`Hapus ${item.orderCode} dari daftar`}
-                        {...pressProps}
-                        className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover transition-colors"
-                      >
-                        Hapus
-                      </motion.button>
+                      {!activeUser && (
+                        <motion.button
+                          type="button"
+                          onClick={() => {
+                            removeRecentOrder(item.orderCode);
+                            toast(
+                              `Kode ${item.orderCode} dihapus dari perangkat ini`
+                            );
+                          }}
+                          aria-label={`Hapus ${item.orderCode} dari daftar`}
+                          {...pressProps}
+                          className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover transition-colors"
+                        >
+                          Hapus
+                        </motion.button>
+                      )}
                     </div>
                   );
                 })}
@@ -579,57 +699,121 @@ export function TrackOrderView({
           </section>
         )}
 
-        <form
-          onSubmit={handleSearch}
-          className="grid gap-4 rounded-2xl border border-subtle bg-surface p-6 sm:grid-cols-12 sm:items-end"
-        >
-          <div className="sm:col-span-5">
-            <label
-              htmlFor="track-code"
-              className="block text-sm font-semibold text-ink"
+        {activeUser ? (
+          <details className="rounded-2xl border border-subtle bg-surface p-5">
+            <summary className="cursor-pointer text-xs font-semibold text-muted hover:text-ink">
+              Lacak pesanan lama secara manual pakai Kode Pesanan &amp; WhatsApp
+            </summary>
+            <form
+              onSubmit={handleSearch}
+              className="mt-4 grid gap-4 sm:grid-cols-12 sm:items-end"
             >
-              Kode Pesanan
-            </label>
-            <input
-              id="track-code"
-              type="text"
-              required
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="Contoh: CF-261208-A1B2"
-              className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm uppercase text-ink placeholder:text-muted"
-            />
-          </div>
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="track-code"
+                  className="block text-sm font-semibold text-ink"
+                >
+                  Kode Pesanan
+                </label>
+                <input
+                  id="track-code"
+                  type="text"
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="Contoh: CF-261208-A1B2"
+                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm uppercase text-ink placeholder:text-muted"
+                />
+              </div>
 
-          <div className="sm:col-span-4">
-            <label
-              htmlFor="track-wa"
-              className="block text-sm font-semibold text-ink"
-            >
-              Nomor HP / WhatsApp
-            </label>
-            <input
-              id="track-wa"
-              type="tel"
-              required
-              value={wa}
-              onChange={(e) => setWa(e.target.value)}
-              placeholder="0812xxxxxxxx"
-              className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
-            />
-          </div>
+              <div className="sm:col-span-4">
+                <label
+                  htmlFor="track-wa"
+                  className="block text-sm font-semibold text-ink"
+                >
+                  Nomor HP / WhatsApp
+                </label>
+                <input
+                  id="track-wa"
+                  type="tel"
+                  required
+                  value={wa}
+                  onChange={(e) => setWa(e.target.value)}
+                  placeholder="0812xxxxxxxx"
+                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+                />
+              </div>
 
-          <div className="sm:col-span-3">
-            <motion.button
-              type="submit"
-              disabled={loading}
-              {...getPressProps(reduceMotion, loading)}
-              className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
-            >
-              {loading ? "Mencari..." : "Cek Pesanan"}
-            </motion.button>
-          </div>
-        </form>
+              <div className="sm:col-span-3">
+                <motion.button
+                  type="submit"
+                  disabled={loading}
+                  {...getPressProps(reduceMotion, loading)}
+                  className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
+                >
+                  {loading ? "Mencari..." : "Cek Pesanan"}
+                </motion.button>
+              </div>
+            </form>
+          </details>
+        ) : (
+          <form
+            onSubmit={handleSearch}
+            className="grid gap-4 rounded-2xl border border-subtle bg-surface p-6 sm:grid-cols-12 sm:items-end"
+          >
+            <div className="sm:col-span-12">
+              <p className="text-xs font-semibold text-muted">
+                Lacak Manual (tanpa login, cocok untuk pesanan lama)
+              </p>
+            </div>
+            <div className="sm:col-span-5">
+              <label
+                htmlFor="track-code"
+                className="block text-sm font-semibold text-ink"
+              >
+                Kode Pesanan
+              </label>
+              <input
+                id="track-code"
+                type="text"
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="Contoh: CF-261208-A1B2"
+                className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm uppercase text-ink placeholder:text-muted"
+              />
+            </div>
+
+            <div className="sm:col-span-4">
+              <label
+                htmlFor="track-wa"
+                className="block text-sm font-semibold text-ink"
+              >
+                Nomor HP / WhatsApp
+              </label>
+              <input
+                id="track-wa"
+                type="tel"
+                required
+                value={wa}
+                onChange={(e) => setWa(e.target.value)}
+                placeholder="0812xxxxxxxx"
+                className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+              />
+            </div>
+
+            <div className="sm:col-span-3">
+              <motion.button
+                type="submit"
+                disabled={loading}
+                {...getPressProps(reduceMotion, loading)}
+                className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
+              >
+                {loading ? "Mencari..." : "Cek Pesanan"}
+              </motion.button>
+            </div>
+          </form>
+        )}
 
         {error && (
           <div

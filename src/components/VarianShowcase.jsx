@@ -316,7 +316,7 @@ export function VarianShowcase({ products }) {
       <section
         id="varian"
         aria-labelledby="varian-heading"
-        className="border-b border-subtle bg-sand py-10 sm:py-12"
+        className="border-y border-subtle bg-sand py-10 sm:py-12"
       >
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="rounded-2xl border border-subtle bg-surface p-6 text-sm text-muted">
@@ -361,7 +361,7 @@ export function VarianShowcase({ products }) {
     <section
       id="varian"
       aria-labelledby="varian-heading"
-      className="border-b border-subtle bg-sand py-10 sm:py-12 lg:py-14"
+      className="border-y border-subtle bg-sand py-10 sm:py-12 lg:py-14"
     >
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">

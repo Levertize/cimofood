@@ -1,0 +1,455 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { motion } from "motion/react";
+import { toast } from "sonner";
+import { ORDER_STATUS_META } from "@/lib/constants";
+import { formatRupiah } from "@/lib/pricing";
+import { getPressProps, useSafeReducedMotion } from "@/lib/motion-tokens";
+import { useAuth } from "./AuthProvider";
+
+function getInitials(name, email) {
+  const base = String(name || email || "CF").trim();
+  const parts = base.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return base.slice(0, 2).toUpperCase();
+}
+
+export function AccountView({ initialUser, initialOrders = [] }) {
+  const router = useRouter();
+  const { setUser, logout } = useAuth();
+  const reduceMotion = useSafeReducedMotion();
+  const pressProps = getPressProps(reduceMotion);
+
+  const [fullName, setFullName] = useState(initialUser?.fullName || "");
+  const [whatsapp, setWhatsapp] = useState(initialUser?.whatsapp || "");
+  const [defaultAddress, setDefaultAddress] = useState(
+    initialUser?.defaultAddress || ""
+  );
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileErr, setProfileErr] = useState("");
+  const [profileMsg, setProfileMsg] = useState("");
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [savingPass, setSavingPass] = useState(false);
+  const [passErr, setPassErr] = useState("");
+  const [passMsg, setPassMsg] = useState("");
+
+  const activeOrderCount = initialOrders.filter(
+    (o) => !["selesai", "dibatalkan"].includes(o.status)
+  ).length;
+  const recentOrders = initialOrders.slice(0, 3);
+
+  async function handleSaveProfile(e) {
+    e.preventDefault();
+    if (savingProfile) return;
+    setProfileErr("");
+    setProfileMsg("");
+    setSavingProfile(true);
+
+    try {
+      const res = await fetch("/api/auth/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName, whatsapp, defaultAddress }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal menyimpan profil.");
+      }
+      if (data.user) {
+        setUser(data.user);
+      }
+      setProfileMsg(
+        "Profil tersimpan. Data ini akan terisi otomatis pada checkout berikutnya."
+      );
+      toast.success("Profil berhasil diperbarui");
+      router.refresh();
+    } catch (err) {
+      setProfileErr(err.message);
+      toast.error(err.message);
+    } finally {
+      setSavingProfile(false);
+    }
+  }
+
+  async function handleChangePassword(e) {
+    e.preventDefault();
+    if (savingPass) return;
+    setPassErr("");
+    setPassMsg("");
+
+    if (newPassword.length < 6) {
+      setPassErr("Kata sandi baru minimal 6 karakter.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPassErr("Konfirmasi kata sandi baru tidak cocok.");
+      return;
+    }
+
+    setSavingPass(true);
+    try {
+      const res = await fetch("/api/auth/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal memperbarui kata sandi.");
+      }
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      setPassMsg("Kata sandi akun berhasil diperbarui.");
+      toast.success("Kata sandi berhasil diperbarui");
+    } catch (err) {
+      setPassErr(err.message);
+      toast.error(err.message);
+    } finally {
+      setSavingPass(false);
+    }
+  }
+
+  async function handleLogout() {
+    await logout();
+    router.push("/");
+    router.refresh();
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12 space-y-6">
+      <section className="rounded-2xl border border-subtle bg-sand p-6 sm:p-8">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-forest font-display text-xl font-bold text-white">
+              {getInitials(fullName || initialUser?.fullName, initialUser?.email)}
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">
+                  {fullName || initialUser?.fullName || "Akun Pembeli"}
+                </h1>
+                <span className="rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tint-forest-ink)]">
+                  {initialUser?.isAdmin ? "Admin & Pembeli" : "Pembeli Terdaftar"}
+                </span>
+              </div>
+              <p className="mt-0.5 text-sm text-muted">{initialUser?.email}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {initialUser?.isAdmin && (
+              <Link
+                href="/admin"
+                className="min-h-11 inline-flex items-center rounded-full bg-ink px-4 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity sm:text-sm"
+              >
+                Buka Dasbor Admin
+              </Link>
+            )}
+            <Link
+              href="/cek-pesanan"
+              className="min-h-11 inline-flex items-center gap-1.5 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas transition-colors sm:text-sm"
+            >
+              <span>Pesanan Saya</span>
+              {activeOrderCount > 0 && (
+                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-1.5 py-0.5 text-[11px] font-bold text-white tabular-nums">
+                  {activeOrderCount}
+                </span>
+              )}
+            </Link>
+            <motion.button
+              type="button"
+              onClick={handleLogout}
+              {...pressProps}
+              className="min-h-11 inline-flex items-center rounded-full border border-control bg-canvas px-4 text-xs font-semibold text-chili-hover hover:bg-surface transition-colors sm:text-sm"
+            >
+              Keluar
+            </motion.button>
+          </div>
+        </div>
+
+        <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-subtle pt-5 sm:grid-cols-3">
+          <div>
+            <dt className="text-xs text-muted">Total Pesanan</dt>
+            <dd className="mt-1 font-display text-2xl font-bold text-ink tabular-nums">
+              {initialOrders.length}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted">Sedang Berjalan</dt>
+            <dd className="mt-1 font-display text-2xl font-bold text-forest tabular-nums">
+              {activeOrderCount}
+            </dd>
+          </div>
+          <div className="col-span-2 sm:col-span-1">
+            <dt className="text-xs text-muted">Nomor WhatsApp Utama</dt>
+            <dd className="mt-1 text-sm font-semibold text-ink tabular-nums">
+              {whatsapp || "Belum diisi"}
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <section className="rounded-2xl border border-subtle bg-surface p-6 sm:p-7 lg:col-span-7">
+          <h2 className="font-display text-xl font-bold text-ink">
+            Profil &amp; Alamat Pengiriman Default
+          </h2>
+          <p className="mt-1 text-sm text-muted">
+            Data ini akan terisi otomatis saat kamu membuka halaman Checkout,
+            namun tetap bisa diubah untuk pesanan tertentu.
+          </p>
+
+          {profileErr && (
+            <div
+              role="alert"
+              className="mt-4 rounded-xl border border-chili bg-canvas px-4 py-3 text-sm font-medium text-chili-hover"
+            >
+              {profileErr}
+            </div>
+          )}
+          {profileMsg && (
+            <div className="mt-4 rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-4 py-3 text-sm font-medium text-[var(--tint-forest-ink)]">
+              {profileMsg}
+            </div>
+          )}
+
+          <form onSubmit={handleSaveProfile} className="mt-5 space-y-4">
+            <div>
+              <label
+                htmlFor="profile-email"
+                className="block text-sm font-semibold text-ink"
+              >
+                Email Akun
+              </label>
+              <input
+                id="profile-email"
+                type="email"
+                disabled
+                value={initialUser?.email || ""}
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-subtle bg-sand px-3.5 text-sm text-muted cursor-not-allowed"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="profile-name"
+                className="block text-sm font-semibold text-ink"
+              >
+                Nama Lengkap *
+              </label>
+              <input
+                id="profile-name"
+                type="text"
+                required
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Nama penerima utama"
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="profile-wa"
+                className="block text-sm font-semibold text-ink"
+              >
+                Nomor HP / WhatsApp *
+              </label>
+              <input
+                id="profile-wa"
+                type="tel"
+                required
+                value={whatsapp}
+                onChange={(e) => setWhatsapp(e.target.value)}
+                placeholder="08xxxxxxxxxx"
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="profile-address"
+                className="block text-sm font-semibold text-ink"
+              >
+                Alamat Lengkap / Titik COD Default
+              </label>
+              <textarea
+                id="profile-address"
+                rows={3}
+                value={defaultAddress}
+                onChange={(e) => setDefaultAddress(e.target.value)}
+                placeholder="Tulis alamat lengkap pengiriman atau titik temu COD area Purwokerto"
+                className="mt-1.5 w-full rounded-lg border border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-muted"
+              />
+            </div>
+
+            <motion.button
+              type="submit"
+              disabled={savingProfile}
+              {...pressProps}
+              className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
+            >
+              {savingProfile ? "Menyimpan..." : "Simpan Perubahan Profil"}
+            </motion.button>
+          </form>
+        </section>
+
+        <div className="space-y-6 lg:col-span-5">
+          <section className="rounded-2xl border border-subtle bg-surface p-6">
+            <h2 className="font-display text-xl font-bold text-ink">
+              Ganti Kata Sandi
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-muted">
+              Masukkan kata sandi saat ini untuk verifikasi keamanan sebelum
+              mengubah kata sandi baru.
+            </p>
+
+            {passErr && (
+              <div
+                role="alert"
+                className="mt-3 rounded-xl border border-chili bg-canvas px-3.5 py-2.5 text-xs font-medium text-chili-hover"
+              >
+                {passErr}
+              </div>
+            )}
+            {passMsg && (
+              <div className="mt-3 rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3.5 py-2.5 text-xs font-medium text-[var(--tint-forest-ink)]">
+                {passMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleChangePassword} className="mt-4 space-y-3.5">
+              <div>
+                <label
+                  htmlFor="pass-current"
+                  className="block text-xs font-semibold text-ink"
+                >
+                  Kata Sandi Saat Ini
+                </label>
+                <input
+                  id="pass-current"
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="pass-new"
+                  className="block text-xs font-semibold text-ink"
+                >
+                  Kata Sandi Baru (min. 6 karakter)
+                </label>
+                <input
+                  id="pass-new"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="pass-confirm"
+                  className="block text-xs font-semibold text-ink"
+                >
+                  Konfirmasi Kata Sandi Baru
+                </label>
+                <input
+                  id="pass-confirm"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink"
+                />
+              </div>
+              <motion.button
+                type="submit"
+                disabled={savingPass}
+                {...pressProps}
+                className="min-h-11 w-full rounded-full border border-control bg-canvas px-5 py-2.5 text-sm font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-60"
+              >
+                {savingPass ? "Memperbarui..." : "Perbarui Kata Sandi"}
+              </motion.button>
+            </form>
+          </section>
+
+          <section className="rounded-2xl border border-subtle bg-surface p-6">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-lg font-bold text-ink">
+                Pesanan Terbaru
+              </h2>
+              <Link
+                href="/cek-pesanan"
+                className="text-xs font-semibold text-forest hover:underline"
+              >
+                Lihat Semua
+              </Link>
+            </div>
+
+            {recentOrders.length === 0 ? (
+              <div className="mt-3 rounded-xl border border-subtle bg-canvas p-4 text-xs text-muted">
+                Belum ada pesanan yang tercatat di akun ini.{" "}
+                <Link
+                  href="/katalog"
+                  className="font-semibold text-chili hover:underline"
+                >
+                  Mulai belanja di Katalog
+                </Link>
+                .
+              </div>
+            ) : (
+              <ul className="mt-3 space-y-2.5">
+                {recentOrders.map((ord) => {
+                  const meta = ORDER_STATUS_META[ord.status] || {
+                    shortLabel: ord.status,
+                  };
+                  return (
+                    <li key={ord.id || ord.order_code}>
+                      <Link
+                        href={`/cek-pesanan?code=${encodeURIComponent(
+                          ord.order_code
+                        )}&wa=${encodeURIComponent(ord.customer_whatsapp)}`}
+                        className="block rounded-xl border border-subtle bg-canvas p-3 hover:border-ink transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-ink tabular-nums">
+                            {ord.order_code}
+                          </span>
+                          <span className="rounded-full bg-sand px-2.5 py-0.5 text-[11px] font-semibold text-ink">
+                            {meta.shortLabel}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-muted tabular-nums">
+                          {formatRupiah(ord.total_amount)} · {ord.courier}
+                        </p>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

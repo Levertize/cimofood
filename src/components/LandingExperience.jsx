@@ -17,20 +17,11 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
-import { FactTicker, SectionReveal } from "./motion/MotionPrimitives";
+import { SectionReveal } from "./motion/MotionPrimitives";
 import { SectionBackdrop } from "./motion/SectionBackdrop";
 import { VarianShowcase } from "./VarianShowcase";
 import { PackingShowcase } from "./PackingShowcase";
 import { OrderFlowStage } from "./OrderFlowStage";
-
-const MARQUEE_FACTS = [
-  "Produksi Mandiri Sejak 2017",
-  "Bersertifikat Halal & Izin PIRT",
-  "Stok Real-Time Langsung di Website",
-  "Pembayaran QRIS TOKO ANDREAS & COD",
-  "Kemasan Aman 4 Lapis (Rp2.000/Order)",
-  "COD Purwokerto & Luar Kota via Shopee",
-];
 
 const RESELLER_POINTS = [
   {
@@ -219,8 +210,6 @@ export function LandingExperience({ products, settings }) {
             </div>
           </div>
         </section>
-
-        <FactTicker items={MARQUEE_FACTS} />
 
         <VarianShowcase products={products} />
 

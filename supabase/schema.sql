@@ -115,6 +115,16 @@ create table if not exists public.orders (
   packing_proof_url text,
   referral_code text,
   notes text,
+  user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text not null default '',
+  whatsapp text not null default '',
+  default_address text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -130,6 +140,7 @@ alter table public.orders add column if not exists payment_fee integer not null 
 alter table public.orders add column if not exists paid_at timestamptz;
 alter table public.orders add column if not exists payment_expires_at timestamptz;
 alter table public.orders add column if not exists cancel_reason text;
+alter table public.orders add column if not exists user_id uuid references auth.users(id) on delete set null;
 
 create table if not exists public.order_items (
   id uuid primary key default gen_random_uuid(),
@@ -170,6 +181,7 @@ create table if not exists public.site_settings (
 create index if not exists idx_orders_code_wa on public.orders (order_code, customer_whatsapp);
 create index if not exists idx_orders_payment_order_id on public.orders (payment_order_id);
 create index if not exists idx_orders_status on public.orders (status);
+create index if not exists idx_orders_user_id on public.orders (user_id, created_at desc);
 create index if not exists idx_orders_payment_expires_at on public.orders (payment_expires_at) where status in ('menunggu_pembayaran', 'menunggu_konfirmasi');
 create index if not exists idx_payment_events_order_id on public.payment_events (order_id);
 create index if not exists idx_payment_events_gateway_id on public.payment_events (gateway_order_id);
@@ -185,6 +197,11 @@ create trigger trg_site_settings_updated_at
   before update on public.site_settings
   for each row execute function public.cimofood_set_updated_at();
 
+drop trigger if exists trg_profiles_updated_at on public.profiles;
+create trigger trg_profiles_updated_at
+  before update on public.profiles
+  for each row execute function public.cimofood_set_updated_at();
+
 -- RLS: Publik hanya boleh membaca produk aktif, varian, dan pengaturan toko.
 -- Tabel transaksi (orders, order_items, payment_events) & penulisan admin diakses server via SERVICE_ROLE_KEY atau admin ber-role JWT khusus.
 alter table public.products enable row level security;
@@ -193,6 +210,7 @@ alter table public.orders enable row level security;
 alter table public.order_items enable row level security;
 alter table public.payment_events enable row level security;
 alter table public.site_settings enable row level security;
+alter table public.profiles enable row level security;
 
 drop policy if exists "Public read active products" on public.products;
 create policy "Public read active products"
@@ -250,6 +268,50 @@ create policy "Authenticated admin full access site_settings"
   to authenticated
   using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
   with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+
+drop policy if exists "Users read own profile" on public.profiles;
+create policy "Users read own profile"
+  on public.profiles for select
+  to authenticated
+  using (auth.uid() = id);
+
+drop policy if exists "Users insert own profile" on public.profiles;
+create policy "Users insert own profile"
+  on public.profiles for insert
+  to authenticated
+  with check (auth.uid() = id);
+
+drop policy if exists "Users update own profile" on public.profiles;
+create policy "Users update own profile"
+  on public.profiles for update
+  to authenticated
+  using (auth.uid() = id)
+  with check (auth.uid() = id);
+
+drop policy if exists "Authenticated admin full access profiles" on public.profiles;
+create policy "Authenticated admin full access profiles"
+  on public.profiles for all
+  to authenticated
+  using (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin')
+  with check (coalesce((auth.jwt() -> 'app_metadata' ->> 'role'), '') = 'admin');
+
+drop policy if exists "Authenticated users read own orders" on public.orders;
+create policy "Authenticated users read own orders"
+  on public.orders for select
+  to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists "Authenticated users read own order_items" on public.order_items;
+create policy "Authenticated users read own order_items"
+  on public.order_items for select
+  to authenticated
+  using (
+    exists (
+      select 1 from public.orders o
+      where o.id = order_items.order_id
+        and o.user_id = auth.uid()
+    )
+  );
 
 -- Storage buckets
 insert into storage.buckets (id, name, public)

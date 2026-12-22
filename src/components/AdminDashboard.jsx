@@ -2511,6 +2511,12 @@ export function AdminDashboard({
                   <p className="text-sm text-muted">
                     {selectedOrder.customer_name} ({selectedOrder.customer_whatsapp})
                   </p>
+                  {(selectedOrder.customer_account_email || selectedOrder.user_id) && (
+                    <p className="mt-1 inline-flex items-center rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tint-forest-ink)]">
+                      Akun terdaftar:{" "}
+                      {selectedOrder.customer_account_email || "Terhubung"}
+                    </p>
+                  )}
                 </div>
                 <button
                   type="button"

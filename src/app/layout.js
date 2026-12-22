@@ -1,5 +1,6 @@
 import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+import { AuthProvider } from "@/components/AuthProvider";
 import { CartProvider } from "@/components/CartProvider";
 import { ThemeSync } from "@/components/ThemeToggle";
 import { AppToaster } from "@/components/AppToaster";
@@ -34,7 +35,9 @@ export default function RootLayout({ children }) {
         <a href="#main-content" className="skip-link">
           Langsung ke konten utama
         </a>
-        <CartProvider>{children}</CartProvider>
+        <AuthProvider>
+          <CartProvider>{children}</CartProvider>
+        </AuthProvider>
         <AppToaster />
       </body>
     </html>

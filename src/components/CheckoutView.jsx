@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { toast } from "sonner";
@@ -30,6 +31,7 @@ import {
 import { OrderCountdown } from "./OrderCountdown";
 import { OrderProgressTracker } from "./motion/OrderProgressTracker";
 import { SlidingRupiah } from "./motion/MotionPrimitives";
+import { useAuth } from "./AuthProvider";
 import { useCart } from "./CartProvider";
 
 function getToneBadgeClass(tone) {
@@ -42,9 +44,14 @@ function getToneBadgeClass(tone) {
   return "bg-amber-bg text-white";
 }
 
-export function CheckoutView({ products = [], packingFee }) {
+export function CheckoutView({ products = [], packingFee, initialUser = null }) {
+  const router = useRouter();
+  const { user, accountOrderSummaries, refreshAccountOrders, refreshUser } =
+    useAuth();
+  const activeUser = user || initialUser;
   const { items, hydrated, subtotal, updateQuantity, clearCart } = useCart();
-  const recentOrders = useRecentOrders();
+  const localRecentOrders = useRecentOrders();
+  const recentOrders = activeUser ? accountOrderSummaries : localRecentOrders;
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
   const [listRef] = useAutoAnimate({
@@ -52,9 +59,18 @@ export function CheckoutView({ products = [], packingFee }) {
     easing: "ease-out",
   });
 
-  const [customerName, setCustomerName] = useState("");
-  const [customerWhatsapp, setCustomerWhatsapp] = useState("");
-  const [shippingAddress, setShippingAddress] = useState("");
+  const [customerName, setCustomerName] = useState(
+    initialUser?.fullName || ""
+  );
+  const [customerWhatsapp, setCustomerWhatsapp] = useState(
+    initialUser?.whatsapp || ""
+  );
+  const [shippingAddress, setShippingAddress] = useState(
+    initialUser?.defaultAddress || ""
+  );
+  const [saveDefaultAddress, setSaveDefaultAddress] = useState(
+    !initialUser?.defaultAddress
+  );
   const [courier, setCourier] = useState(COURIERS[0].id);
   const [paymentMethod, setPaymentMethod] = useState("qris");
   const [notes, setNotes] = useState("");
@@ -158,6 +174,7 @@ export function CheckoutView({ products = [], packingFee }) {
           paymentMethod: effectivePaymentMethod,
           notes: notes.trim(),
           referralCode,
+          saveDefaultAddress,
           items: items.map((it) => ({
             variantId: it.variantId,
             quantity: it.quantity,
@@ -166,12 +183,23 @@ export function CheckoutView({ products = [], packingFee }) {
       });
 
       const data = await res.json();
+      if (res.status === 401) {
+        toast.error("Sesi akun berakhir. Silakan masuk kembali.");
+        router.push("/masuk?next=/checkout");
+        return;
+      }
       if (!res.ok) {
         throw new Error(data.error || "Gagal membuat pesanan.");
       }
 
       const method = data.order.payment_method || effectivePaymentMethod;
       upsertRecentOrder(data.order, method);
+      if (activeUser?.id) {
+        await refreshAccountOrders(activeUser, { notifyOnChange: false });
+        if (saveDefaultAddress) {
+          refreshUser();
+        }
+      }
       setCreatedResult(data);
       clearCart(true);
 
@@ -241,6 +269,9 @@ export function CheckoutView({ products = [], packingFee }) {
         preserveOrder: true,
         notifyOnChange: true,
       });
+      if (activeUser?.id) {
+        refreshAccountOrders(activeUser, { notifyOnChange: false });
+      }
       setProofFile(null);
       if (proofInputRef.current) proofInputRef.current.value = "";
       setProofSuccess(
@@ -280,6 +311,9 @@ export function CheckoutView({ products = [], packingFee }) {
         preserveOrder: true,
         notifyOnChange: true,
       });
+      if (activeUser?.id) {
+        refreshAccountOrders(activeUser, { notifyOnChange: false });
+      }
       setConfirmCancel(false);
       toast.success(`Pesanan ${data.order.order_code} dibatalkan`, {
         description: "Stok produk otomatis dikembalikan ke toko.",
@@ -786,13 +820,22 @@ export function CheckoutView({ products = [], packingFee }) {
           )}
 
           <section className="rounded-2xl border border-subtle bg-surface p-5 sm:p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-subtle pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-subtle pb-3">
               <h2 className="font-display text-xl font-bold text-ink">
                 1. Data Penerima &amp; Pengantaran
               </h2>
-              <span className="text-xs font-semibold text-muted">
-                Langsung di web
-              </span>
+              {activeUser ? (
+                <Link
+                  href="/akun"
+                  className="rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3 py-1 text-xs font-semibold text-[var(--tint-forest-ink)] hover:opacity-90"
+                >
+                  Akun: {activeUser.email}
+                </Link>
+              ) : (
+                <span className="text-xs font-semibold text-muted">
+                  Langsung di web
+                </span>
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -907,6 +950,19 @@ export function CheckoutView({ products = [], packingFee }) {
                 }
                 className="mt-1.5 w-full rounded-md border border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-muted"
               />
+              {activeUser && (
+                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    checked={saveDefaultAddress}
+                    onChange={(e) => setSaveDefaultAddress(e.target.checked)}
+                    className="h-4 w-4 accent-forest"
+                  />
+                  <span>
+                    Simpan alamat ini sebagai alamat default di profil akun
+                  </span>
+                </label>
+              )}
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">

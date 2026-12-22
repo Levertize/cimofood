@@ -370,3 +370,104 @@ export async function syncRecentOrderStatuses(orderRefs, options = {}) {
 
   return { orders, notifications };
 }
+
+/**
+ * Compares server-fetched account orders against the last seen snapshot for that user
+ * and pushes notifications when status transitions or a packing proof photo appears.
+ */
+export function reconcileAccountOrderNotifications(userId, orders, options = {}) {
+  if (!userId || !Array.isArray(orders)) return [];
+  const notifyOnChange = options.notifyOnChange !== false;
+  const storageKey = `cimofood_seen_orders_v1_${userId}`;
+
+  let prevMap = null;
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === "object") {
+        prevMap = parsed;
+      }
+    }
+  } catch {
+    prevMap = null;
+  }
+
+  const nextMap = {};
+  const created = [];
+
+  for (const order of orders) {
+    if (!order?.order_code) continue;
+    const code = String(order.order_code).trim().toUpperCase();
+    const hasPackingProof = Boolean(
+      order.packing_proof_signed_url || order.packing_proof_url
+    );
+    const snapshot = {
+      status: order.status || "menunggu_pembayaran",
+      hasPackingProof,
+    };
+    nextMap[code] = snapshot;
+
+    if (notifyOnChange && prevMap && prevMap[code]) {
+      const prev = prevMap[code];
+      if (prev.status !== snapshot.status) {
+        const copy = buildStatusTransitionCopy(order);
+        const notif = pushOrderNotification({
+          orderCode: code,
+          customerWhatsapp: order.customer_whatsapp || "",
+          status: snapshot.status,
+          title: copy.title,
+          message: copy.message,
+        });
+        if (notif) created.push(notif);
+      } else if (!prev.hasPackingProof && snapshot.hasPackingProof) {
+        const notif = pushOrderNotification({
+          orderCode: code,
+          customerWhatsapp: order.customer_whatsapp || "",
+          status: snapshot.status,
+          title: `Foto bukti packing ${code} tersedia`,
+          message:
+            "Admin baru saja mengunggah foto dokumentasi packing aman 4 lapis untuk pesananmu.",
+        });
+        if (notif) created.push(notif);
+      }
+    }
+  }
+
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(nextMap));
+  } catch {
+    // Abaikan jika penyimpanan lokal tidak tersedia
+  }
+
+  return created;
+}
+
+/**
+ * Converts a database order row into the compact summary shape used by header banners and filters.
+ */
+export function toOrderSummaryItem(order) {
+  if (!order?.order_code) return null;
+  return {
+    orderCode: String(order.order_code).trim().toUpperCase(),
+    customerWhatsapp: String(order.customer_whatsapp || "").trim(),
+    customerName: order.customer_name || "",
+    status: order.status || "menunggu_pembayaran",
+    paymentMethod: order.payment_method || "qris",
+    paymentExpiresAt: order.payment_expires_at || null,
+    cancelReason: order.cancel_reason || null,
+    hasPaymentProof: Boolean(
+      order.payment_proof_signed_url || order.payment_proof_url
+    ),
+    hasPackingProof: Boolean(
+      order.packing_proof_signed_url || order.packing_proof_url
+    ),
+    totalAmount: Number(order.total_amount || 0),
+    shippingCost: Number(order.shipping_cost || 0),
+    courier: order.courier || "",
+    trackingNumber: order.tracking_number || null,
+    paymentPreference: order.payment_method || "qris",
+    createdAt: order.created_at || new Date().toISOString(),
+    updatedAt: order.updated_at || order.created_at || new Date().toISOString(),
+  };
+}

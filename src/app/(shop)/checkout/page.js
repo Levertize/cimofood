@@ -1,7 +1,12 @@
+import { redirect } from "next/navigation";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { CheckoutView } from "@/components/CheckoutView";
-import { getCatalogData, getSiteSettings } from "@/lib/store-repo";
+import {
+  getAuthenticatedUser,
+  getCatalogData,
+  getSiteSettings,
+} from "@/lib/store-repo";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +15,11 @@ export const metadata = {
 };
 
 export default async function CheckoutPage() {
+  const user = await getAuthenticatedUser();
+  if (!user) {
+    redirect("/masuk?next=/checkout");
+  }
+
   const [{ products }, { settings }] = await Promise.all([
     getCatalogData(),
     getSiteSettings(),
@@ -22,6 +32,7 @@ export default async function CheckoutPage() {
         <CheckoutView
           products={products}
           packingFee={Number(settings?.packing_fee ?? 2000)}
+          initialUser={user}
         />
       </main>
       <SiteFooter settings={settings} />
