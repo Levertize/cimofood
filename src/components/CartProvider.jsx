@@ -20,7 +20,6 @@ import {
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 import { SlidingRupiah } from "./motion/MotionPrimitives";
-import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
 
 const STORAGE_KEY = "cimofood_cart_v1";
 const CART_EVENT = "cimofood-cart-change";
@@ -31,7 +30,7 @@ function subscribeCart(callback) {
   window.addEventListener(CART_EVENT, callback);
   return () => {
     window.removeEventListener("storage", callback);
-    window.removeEventListener("CART_EVENT", callback);
+    window.removeEventListener(CART_EVENT, callback);
   };
 }
 
@@ -56,11 +55,14 @@ function writeCartStorage(nextItems) {
   }
 }
 
-function AnimatedCartList({
-  items,
-  reduceMotion,
-  updateQuantity,
-}) {
+function resolveVariantStock(variant) {
+  if (variant?.stock_qty !== undefined && variant?.stock_qty !== null) {
+    return Math.max(0, Math.round(Number(variant.stock_qty)));
+  }
+  return variant?.is_available ? 20 : 0;
+}
+
+function AnimatedCartList({ items, reduceMotion, updateQuantity }) {
   const [listRef] = useAutoAnimate({
     duration: 220,
     easing: "ease-out",
@@ -69,42 +71,54 @@ function AnimatedCartList({
 
   return (
     <ul ref={listRef} className="space-y-3">
-      {items.map((item) => (
-        <li
-          key={item.variantId}
-          className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-canvas p-4"
-        >
-          <div className="min-w-0">
-            <p className="font-semibold text-ink">{item.productName}</p>
-            <p className="text-sm text-muted">
-              {item.sizeLabel} ({formatRupiah(item.sellPrice)})
-            </p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <motion.button
-              type="button"
-              onClick={() => updateQuantity(item.variantId, item.quantity - 1)}
-              aria-label={`Kurangi jumlah ${item.productName}`}
-              {...pressProps}
-              className="min-h-11 min-w-11 rounded-md border border-control bg-surface font-semibold text-ink hover:bg-sand transition-colors"
-            >
-              -
-            </motion.button>
-            <span className="w-7 text-center text-sm font-semibold tabular-nums">
-              {item.quantity}
-            </span>
-            <motion.button
-              type="button"
-              onClick={() => updateQuantity(item.variantId, item.quantity + 1)}
-              aria-label={`Tambah jumlah ${item.productName}`}
-              {...pressProps}
-              className="min-h-11 min-w-11 rounded-md border border-control bg-surface font-semibold text-ink hover:bg-sand transition-colors"
-            >
-              +
-            </motion.button>
-          </div>
-        </li>
-      ))}
+      {items.map((item) => {
+        const hasStockCap =
+          typeof item.stockQty === "number" && item.stockQty > 0;
+        const atMaxStock = hasStockCap && item.quantity >= item.stockQty;
+
+        return (
+          <li
+            key={item.variantId}
+            className="flex items-center justify-between gap-3 rounded-xl border border-subtle bg-canvas p-4"
+          >
+            <div className="min-w-0">
+              <p className="font-semibold text-ink">{item.productName}</p>
+              <p className="text-sm text-muted">
+                {item.sizeLabel} ({formatRupiah(item.sellPrice)})
+              </p>
+              {hasStockCap && (
+                <p className="mt-0.5 text-xs text-muted tabular-nums">
+                  Sisa stok: {item.stockQty}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <motion.button
+                type="button"
+                onClick={() => updateQuantity(item.variantId, item.quantity - 1)}
+                aria-label={`Kurangi jumlah ${item.productName}`}
+                {...pressProps}
+                className="min-h-11 min-w-11 rounded-md border border-control bg-surface font-semibold text-ink hover:bg-sand transition-colors"
+              >
+                -
+              </motion.button>
+              <span className="w-7 text-center text-sm font-semibold tabular-nums">
+                {item.quantity}
+              </span>
+              <motion.button
+                type="button"
+                disabled={atMaxStock}
+                onClick={() => updateQuantity(item.variantId, item.quantity + 1)}
+                aria-label={`Tambah jumlah ${item.productName}`}
+                {...getPressProps(reduceMotion, atMaxStock)}
+                className="min-h-11 min-w-11 rounded-md border border-control bg-surface font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-40"
+              >
+                +
+              </motion.button>
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -127,7 +141,6 @@ export function CartProvider({ children }) {
 
   const reduceMotion = useSafeReducedMotion();
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [waModalItems, setWaModalItems] = useState(null);
   const [cartPulse, setCartPulse] = useState(0);
   const drawerRef = useRef(null);
   const lastFocusedRef = useRef(null);
@@ -153,12 +166,37 @@ export function CartProvider({ children }) {
     };
   }, [drawerOpen]);
 
-  function addItem(product, variant, qty = 1) {
+  function addItem(product, variant, qty = 1, options = {}) {
+    const availableStock = resolveVariantStock(variant);
+    if (availableStock <= 0) {
+      toast.error(`${product.name} (${variant.size_label}) sedang habis.`);
+      return false;
+    }
+
     const existing = items.find((it) => it.variantId === variant.id);
+    const currentQty = existing ? existing.quantity : 0;
+
+    if (currentQty >= availableStock) {
+      if (options.allowExistingForBuyNow) {
+        return true;
+      }
+      toast.warning(
+        `Stok ${product.name} (${variant.size_label}) hanya tersisa ${availableStock}.`,
+        { id: `cart-limit-${variant.id}` }
+      );
+      return false;
+    }
+
+    const cappedQty = Math.min(availableStock, 99, currentQty + qty);
     const next = existing
       ? items.map((it) =>
           it.variantId === variant.id
-            ? { ...it, quantity: Math.min(99, it.quantity + qty) }
+            ? {
+                ...it,
+                quantity: cappedQty,
+                stockQty: availableStock,
+                sellPrice: variant.sell_price,
+              }
             : it
         )
       : [
@@ -172,7 +210,8 @@ export function CartProvider({ children }) {
             sizeLabel: variant.size_label,
             weightGrams: variant.weight_grams,
             sellPrice: variant.sell_price,
-            quantity: qty,
+            stockQty: availableStock,
+            quantity: cappedQty,
           },
         ];
 
@@ -180,29 +219,56 @@ export function CartProvider({ children }) {
     writeCartStorage(next);
     setCartPulse((n) => n + 1);
 
-    toast.success(`${product.name} (${variant.size_label}) masuk keranjang`, {
-      id: `cart-add-${variant.id}`,
-      description: `Total ${nextTotal} item siap dipesan.`,
-      action: {
-        label: "Lihat Keranjang",
-        onClick: () => setDrawerOpen(true),
-      },
-    });
+    if (!options.silent) {
+      toast.success(`${product.name} (${variant.size_label}) masuk keranjang`, {
+        id: `cart-add-${variant.id}`,
+        description: `Total ${nextTotal} item siap di-checkout.`,
+        action: {
+          label: "Lihat Keranjang",
+          onClick: () => setDrawerOpen(true),
+        },
+      });
+    }
+    return true;
   }
 
-  function updateQuantity(variantId, nextQty) {
+  function updateQuantity(variantId, nextQty, maxStockOverride) {
     const target = items.find((it) => it.variantId === variantId);
+    if (!target) return;
+
+    const maxStock =
+      typeof maxStockOverride === "number"
+        ? Math.max(0, maxStockOverride)
+        : typeof target.stockQty === "number"
+        ? Math.max(0, target.stockQty)
+        : 99;
+
+    if (nextQty > maxStock && maxStock > 0) {
+      toast.warning(
+        `Stok ${target.productName} (${target.sizeLabel}) hanya tersisa ${maxStock}.`,
+        { id: `cart-limit-${variantId}` }
+      );
+      nextQty = maxStock;
+    }
+
     const next =
       nextQty <= 0
         ? items.filter((it) => it.variantId !== variantId)
         : items.map((it) =>
             it.variantId === variantId
-              ? { ...it, quantity: Math.min(99, nextQty) }
+              ? {
+                  ...it,
+                  quantity: Math.min(99, nextQty),
+                  stockQty:
+                    typeof maxStockOverride === "number"
+                      ? maxStockOverride
+                      : it.stockQty,
+                }
               : it
           );
     writeCartStorage(next);
 
-    if (nextQty <= 0 && target) {
+    if (nextQty <= 0) {
       toast(`${target.productName} (${target.sizeLabel}) dihapus dari keranjang`, {
         id: `cart-remove-${variantId}`,
       });
@@ -329,38 +395,25 @@ export function CartProvider({ children }) {
                       </span>
                     </div>
                     <p className="text-xs leading-relaxed text-muted">
-                      COD untuk area Purwokerto &amp; sekitarnya, atau bayar via
-                      QRIS lalu kami belikan lewat Shopee untuk luar kota.
+                      Stok diverifikasi real-time di halaman checkout. Pilih COD
+                      area Purwokerto atau bayar QRIS untuk kirim via Shopee.
                     </p>
                     <div className="flex flex-col gap-2 pt-1">
+                      <Link
+                        href="/checkout"
+                        onClick={() => setDrawerOpen(false)}
+                        className="min-h-11 inline-flex w-full items-center justify-center rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
+                      >
+                        Lanjut ke Checkout
+                      </Link>
                       <motion.button
                         type="button"
-                        onClick={() => {
-                          setWaModalItems(items);
-                          setDrawerOpen(false);
-                        }}
+                        onClick={() => clearCart(false)}
                         {...pressProps}
-                        className="min-h-11 w-full rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
+                        className="min-h-11 w-full rounded-md border border-control bg-surface px-4 text-sm font-medium text-ink hover:bg-sand transition-colors"
                       >
-                        Beli Produk via WhatsApp
+                        Kosongkan Keranjang
                       </motion.button>
-                      <div className="flex gap-2">
-                        <motion.button
-                          type="button"
-                          onClick={() => clearCart(false)}
-                          {...pressProps}
-                          className="min-h-11 rounded-md border border-control bg-surface px-4 text-sm font-medium text-ink hover:bg-sand transition-colors"
-                        >
-                          Kosongkan
-                        </motion.button>
-                        <Link
-                          href="/checkout"
-                          onClick={() => setDrawerOpen(false)}
-                          className="min-h-11 flex-1 inline-flex items-center justify-center rounded-md border border-control bg-surface px-4 text-sm font-semibold text-ink hover:bg-sand transition-colors"
-                        >
-                          Halaman Checkout
-                        </Link>
-                      </div>
                     </div>
                   </div>
                 )}
@@ -368,14 +421,6 @@ export function CartProvider({ children }) {
             </div>
           )}
         </AnimatePresence>
-
-        <WhatsAppOrderModal
-          open={Boolean(waModalItems)}
-          onClose={() => setWaModalItems(null)}
-          initialItems={waModalItems || []}
-          packingFee={2000}
-          onOrderCreated={() => clearCart(true)}
-        />
       </CartContext.Provider>
     </MotionConfig>
   );

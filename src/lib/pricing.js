@@ -1,4 +1,4 @@
-import { COURIERS, ORDER_STATUS_META } from "./constants";
+import { COURIERS, ORDER_STATUS_META, PAYMENT_METHODS } from "./constants";
 
 export function formatRupiah(amount) {
   const num = Number(amount || 0);
@@ -29,6 +29,18 @@ export function generateOrderCode() {
 export function getCourierLabel(courierId) {
   const found = COURIERS.find((c) => c.id === courierId);
   return found ? found.label : courierId || "COD Area Dekat (Purwokerto & Sekitarnya)";
+}
+
+export function getPaymentMethodLabel(paymentMethodId) {
+  const normalized = String(paymentMethodId || "").toLowerCase();
+  if (normalized === "cod_tunai") {
+    return PAYMENT_METHODS[1].shortLabel;
+  }
+  if (normalized === "qris" || !normalized) {
+    return PAYMENT_METHODS[0].shortLabel;
+  }
+  const found = PAYMENT_METHODS.find((m) => m.id === normalized);
+  return found ? found.shortLabel : paymentMethodId;
 }
 
 export function buildOrderConfirmationText(order) {
@@ -84,18 +96,18 @@ export function buildWhatsAppOrderUrl(order, adminWhatsapp) {
 export function calculateSalesSummary(orders) {
   const all = orders || [];
   const valid = all.filter((o) => o.status !== "dibatalkan");
-  const pendingOrdersCount = all.filter(
-    (o) => o.status === "menunggu_konfirmasi"
+  const unpaidOrdersCount = all.filter((o) =>
+    ["menunggu_pembayaran", "menunggu_konfirmasi"].includes(o.status)
   ).length;
-  const processingOrdersCount = all.filter((o) =>
-    [
-      "menunggu_pembayaran",
-      "verifikasi_bayar",
-      "dibayar",
-      "dikemas",
-      "dikirim",
-    ].includes(o.status)
+  const verifyOrdersCount = all.filter(
+    (o) => o.status === "verifikasi_bayar"
   ).length;
+  const packingOrdersCount = all.filter((o) =>
+    ["dibayar", "dikemas"].includes(o.status)
+  ).length;
+  const shippingOrdersCount = all.filter((o) => o.status === "dikirim").length;
+  const pendingOrdersCount = unpaidOrdersCount + verifyOrdersCount;
+  const processingOrdersCount = packingOrdersCount + shippingOrdersCount;
   const canceledOrdersCount = all.filter(
     (o) => o.status === "dibatalkan"
   ).length;
@@ -125,6 +137,10 @@ export function calculateSalesSummary(orders) {
 
   return {
     totalOrders: valid.length,
+    unpaidOrdersCount,
+    verifyOrdersCount,
+    packingOrdersCount,
+    shippingOrdersCount,
     pendingOrdersCount,
     processingOrdersCount,
     completedOrdersCount: completed.length,

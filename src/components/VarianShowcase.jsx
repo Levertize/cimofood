@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
+import { LOW_STOCK_THRESHOLD } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
 import {
   TRANSITION,
@@ -10,17 +12,23 @@ import {
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 import { useCart } from "./CartProvider";
-import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
 import { FlavorMini, flavorLabel, getFlavorPalette } from "./FlavorArt";
 
 const MotionLink = motion.create(Link);
 
+function getVariantStock(v) {
+  if (!v) return 0;
+  if (v.stock_qty !== undefined && v.stock_qty !== null) {
+    return Math.max(0, Math.round(Number(v.stock_qty)));
+  }
+  return v.is_available ? 20 : 0;
+}
+
 function getCheapestAvailableVariant(variants = []) {
-  const available = variants.filter((v) => v.is_available);
+  const available = variants.filter((v) => getVariantStock(v) > 0);
   if (available.length > 0) {
     return available.reduce(
-      (min, v) =>
-        Number(v.sell_price) < Number(min.sell_price) ? v : min,
+      (min, v) => (Number(v.sell_price) < Number(min.sell_price) ? v : min),
       available[0]
     );
   }
@@ -28,6 +36,22 @@ function getCheapestAvailableVariant(variants = []) {
 }
 
 function getCardSpanClasses(idx, total) {
+  if (total === 1) {
+    return {
+      colSpan: "md:col-span-2 lg:col-span-6",
+      isWideTablet: true,
+      isWideDesktop: true,
+    };
+  }
+
+  if (total === 2 || total === 4) {
+    return {
+      colSpan: "md:col-span-1 lg:col-span-3",
+      isWideTablet: false,
+      isWideDesktop: false,
+    };
+  }
+
   if (total === 5) {
     if (idx < 3) {
       return {
@@ -70,8 +94,14 @@ function VariantCard({
 
   const variants = product.variants || [];
   const cheapest = getCheapestAvailableVariant(variants);
-  const availableCount = variants.filter((v) => v.is_available).length;
-  const isAvailable = Boolean(cheapest?.is_available);
+  const cheapestStock = getVariantStock(cheapest);
+  const totalFlavorStock = variants.reduce(
+    (sum, v) => sum + getVariantStock(v),
+    0
+  );
+  const isAvailable = cheapestStock > 0;
+  const isLowStock =
+    isAvailable && cheapestStock <= LOW_STOCK_THRESHOLD;
   const palette = getFlavorPalette(product.slug);
   const sizeSummary = variants.map((v) => v.size_label).join(" · ");
   const { colSpan, isWideTablet, isWideDesktop } = getCardSpanClasses(
@@ -130,13 +160,19 @@ function VariantCard({
           </div>
 
           <span
-            className={`absolute right-2.5 top-2.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-              isAvailable
-                ? "bg-forest text-white"
-                : "border border-control bg-sand text-muted"
+            className={`absolute right-2.5 top-2.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+              !isAvailable
+                ? "border border-control bg-surface/95 text-muted"
+                : isLowStock
+                ? "bg-amber-bg text-white"
+                : "bg-forest text-white"
             }`}
           >
-            {isAvailable ? `${availableCount} ukuran` : "Kosong"}
+            {!isAvailable
+              ? "Habis"
+              : isLowStock
+              ? `Sisa ${cheapestStock}`
+              : `Stok ${totalFlavorStock}`}
           </span>
         </div>
 
@@ -145,9 +181,11 @@ function VariantCard({
             <h3 className="font-display text-xl font-bold leading-snug text-ink">
               {product.name}
             </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-muted line-clamp-2 sm:text-sm">
-              {product.description}
-            </p>
+            {product.description && (
+              <p className="mt-1.5 text-xs leading-relaxed text-muted line-clamp-2 sm:text-sm">
+                {product.description}
+              </p>
+            )}
             {sizeSummary && (
               <p className="mt-2.5 text-[11px] font-medium text-muted">
                 Kemasan: {sizeSummary}
@@ -158,8 +196,19 @@ function VariantCard({
           <div className="mt-4 border-t border-subtle pt-3.5">
             <div className="flex items-baseline justify-between gap-2">
               <div>
-                <p className="text-[11px] font-medium text-muted">
-                  Kemasan {cheapest?.size_label || "200 g"}
+                <p className="text-[11px] font-medium text-muted tabular-nums">
+                  Kemasan {cheapest?.size_label || "200 g"} ·{" "}
+                  <span
+                    className={
+                      !isAvailable
+                        ? "font-semibold text-chili-hover"
+                        : isLowStock
+                        ? "font-semibold text-amber-ink"
+                        : "font-semibold text-forest"
+                    }
+                  >
+                    {isAvailable ? `Sisa ${cheapestStock}` : "Habis"}
+                  </span>
                 </p>
                 <p className="mt-0.5 text-lg font-bold text-ink tabular-nums sm:text-xl">
                   {cheapest
@@ -177,7 +226,7 @@ function VariantCard({
                 {...buyPressProps}
                 className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-xs font-semibold text-white hover:bg-chili-hover transition-colors disabled:bg-sand disabled:text-muted sm:text-sm"
               >
-                {isAvailable ? "Beli" : "Kosong"}
+                {isAvailable ? "Beli" : "Habis"}
               </motion.button>
               <motion.button
                 type="button"
@@ -243,13 +292,13 @@ function VariantCard({
   );
 }
 
-export function VarianShowcase({ products, packingFee = 2000 }) {
+export function VarianShowcase({ products }) {
+  const router = useRouter();
   const items = products.filter((p) => p.category === "varian");
   const { addItem } = useCart();
   const reduceMotion = useSafeReducedMotion();
 
   const addedTimerRef = useRef(0);
-  const [quickBuyItems, setQuickBuyItems] = useState(null);
   const [justAddedInfo, setJustAddedInfo] = useState({ key: "", label: "" });
 
   useEffect(() => {
@@ -283,24 +332,20 @@ export function VarianShowcase({ products, packingFee = 2000 }) {
   }
 
   function handleQuickBuy(product, variant) {
-    if (!variant?.is_available) return;
-    setQuickBuyItems([
-      {
-        variantId: variant.id,
-        productId: product.id,
-        productName: product.name,
-        imageUrl: product.image_url || "/placeholders/product-placeholder.svg",
-        sizeLabel: variant.size_label,
-        weightGrams: variant.weight_grams,
-        sellPrice: variant.sell_price,
-        quantity: 1,
-      },
-    ]);
+    if (getVariantStock(variant) <= 0) return;
+    const added = addItem(product, variant, 1, {
+      silent: true,
+      allowExistingForBuyNow: true,
+    });
+    if (added) {
+      router.push("/checkout");
+    }
   }
 
   function handleAddToCart(product, variant) {
-    if (!variant?.is_available) return;
-    addItem(product, variant, 1);
+    if (getVariantStock(variant) <= 0) return;
+    const added = addItem(product, variant, 1);
+    if (!added) return;
     const key = `${product.id}-${variant.id}`;
     setJustAddedInfo({
       key,
@@ -328,9 +373,8 @@ export function VarianShowcase({ products, packingFee = 2000 }) {
               Pilih Rasa &amp; Ukuran Kemasan
             </h2>
             <p className="mt-1.5 text-sm leading-relaxed text-muted sm:text-base">
-              Semua 5 varian Cimoring tersedia dalam kemasan 200 g, 250 g, 500 g,
-              hingga bal 2 kg. Klik langsung untuk pesan atau pilih ukuran lain di
-              katalog.
+              Semua {items.length} varian Cimoring tersedia dalam pilihan ukuran
+              kemasan dengan sisa stok real-time langsung di website.
             </p>
           </div>
           <MotionLink
@@ -343,7 +387,7 @@ export function VarianShowcase({ products, packingFee = 2000 }) {
         </div>
 
         <p className="mb-2.5 text-xs font-medium text-muted md:hidden">
-          Geser ke samping untuk melihat semua 5 varian rasa
+          Geser ke samping untuk melihat semua {items.length} varian rasa
         </p>
 
         <div className="rail-scroll flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory md:grid md:grid-cols-2 md:gap-5 md:overflow-visible md:pb-0 lg:grid-cols-6">
@@ -369,13 +413,6 @@ export function VarianShowcase({ products, packingFee = 2000 }) {
           {justAddedInfo.label}
         </span>
       </div>
-
-      <WhatsAppOrderModal
-        open={Boolean(quickBuyItems)}
-        onClose={() => setQuickBuyItems(null)}
-        initialItems={quickBuyItems || []}
-        packingFee={packingFee}
-      />
     </section>
   );
 }

@@ -1,7 +1,7 @@
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
 import { CheckoutView } from "@/components/CheckoutView";
-import { getSiteSettings } from "@/lib/store-repo";
+import { getCatalogData, getSiteSettings } from "@/lib/store-repo";
 
 export const dynamic = "force-dynamic";
 
@@ -10,13 +10,19 @@ export const metadata = {
 };
 
 export default async function CheckoutPage() {
-  const { settings } = await getSiteSettings();
+  const [{ products }, { settings }] = await Promise.all([
+    getCatalogData(),
+    getSiteSettings(),
+  ]);
 
   return (
     <>
       <SiteHeader />
       <main id="main-content" className="flex-1">
-        <CheckoutView packingFee={Number(settings?.packing_fee ?? 2000)} />
+        <CheckoutView
+          products={products}
+          packingFee={Number(settings?.packing_fee ?? 2000)}
+        />
       </main>
       <SiteFooter settings={settings} />
     </>

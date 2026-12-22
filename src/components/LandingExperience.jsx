@@ -9,7 +9,7 @@ import {
   useSpring,
   useTransform,
 } from "motion/react";
-import { formatRupiah, normalizeWhatsapp } from "@/lib/pricing";
+import { formatRupiah } from "@/lib/pricing";
 import {
   BLUR,
   SPRING,
@@ -26,8 +26,8 @@ import { OrderFlowStage } from "./OrderFlowStage";
 const MARQUEE_FACTS = [
   "Produksi Mandiri Sejak 2017",
   "Bersertifikat Halal & Izin PIRT",
-  "Konfirmasi Stok & Bayar via WhatsApp",
-  "Pembayaran QRIS TOKO ANDREAS",
+  "Stok Real-Time Langsung di Website",
+  "Pembayaran QRIS TOKO ANDREAS & COD",
   "Kemasan Aman 4 Lapis (Rp2.000/Order)",
   "COD Purwokerto & Luar Kota via Shopee",
 ];
@@ -60,7 +60,19 @@ export function LandingExperience({ products, settings }) {
   const hampersProduct = products.find((p) => p.category === "hampers");
   const hampersVariants = hampersProduct?.variants || [];
   const hampersVariant =
-    hampersVariants.find((v) => v.is_available) || hampersVariants[0] || null;
+    hampersVariants.find((v) => Number(v.stock_qty ?? (v.is_available ? 20 : 0)) > 0) ||
+    hampersVariants[0] ||
+    null;
+  const hampersStock = hampersVariant
+    ? Math.max(
+        0,
+        Math.round(
+          Number(
+            hampersVariant.stock_qty ?? (hampersVariant.is_available ? 20 : 0)
+          )
+        )
+      )
+    : 0;
 
   const pirtNumber =
     settings?.pirt_number && !settings.pirt_number.startsWith("[")
@@ -82,7 +94,6 @@ export function LandingExperience({ products, settings }) {
     },
     { label: "Harga", value: "Tidak melebihi Shopee" },
   ];
-  const adminWa = normalizeWhatsapp(settings?.admin_whatsapp);
 
   const { scrollYProgress: heroScrollProgress } = useScroll({
     target: heroRef,
@@ -126,8 +137,9 @@ export function LandingExperience({ products, settings }) {
                   {...heroItemMotion(0.06)}
                   className="mt-5 max-w-md text-base leading-relaxed text-muted sm:text-lg"
                 >
-                  Pesan langsung dari rumah produksi, cek stok lewat WhatsApp,
-                  lalu pilih COD Purwokerto atau kirim luar kota via Shopee.
+                  Pesan langsung dari rumah produksi, lihat sisa stok real-time
+                  di website, lalu pilih COD Purwokerto atau kirim luar kota via
+                  Shopee.
                 </motion.p>
 
                 <motion.div
@@ -165,8 +177,8 @@ export function LandingExperience({ products, settings }) {
                   {...heroItemMotion(0.16)}
                   className="mt-4 max-w-md text-sm leading-relaxed text-muted"
                 >
-                  Stok selalu dicek dulu lewat WhatsApp sebelum kamu bayar lewat
-                  QRIS atau COD.
+                  Sisa stok tiap ukuran tampil langsung di katalog dan langsung
+                  diamankan saat checkout. Bayar via QRIS atau COD.
                 </motion.p>
 
                 <motion.dl
@@ -210,10 +222,7 @@ export function LandingExperience({ products, settings }) {
 
         <FactTicker items={MARQUEE_FACTS} />
 
-        <VarianShowcase
-          products={products}
-          packingFee={Number(settings?.packing_fee ?? 2000)}
-        />
+        <VarianShowcase products={products} />
 
         <PackingShowcase />
 
@@ -264,49 +273,24 @@ export function LandingExperience({ products, settings }) {
                 </div>
 
                 <div className="mt-7 flex flex-wrap items-center gap-3">
-                  {adminWa ? (
-                    <motion.a
-                      href={`https://wa.me/${adminWa}?text=${encodeURIComponent(
-                        "Halo Admin CimoFood, saya tertarik menanyakan daftar harga reseller Cimoring."
-                      )}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      {...pressProps}
-                      className="min-h-11 inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
+                  <MotionLink
+                    href="/katalog"
+                    {...pressProps}
+                    className="min-h-11 inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
+                  >
+                    <span>Lihat Katalog &amp; Ukuran Bal 2 kg</span>
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      aria-hidden="true"
                     >
-                      <span>Tanya Daftar Harga Reseller via WA</span>
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        aria-hidden="true"
-                      >
-                        <path d="M5 12h14M13 5l7 7-7 7" />
-                      </svg>
-                    </motion.a>
-                  ) : (
-                    <MotionLink
-                      href="/katalog"
-                      {...pressProps}
-                      className="min-h-11 inline-flex items-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
-                    >
-                      <span>Lihat Katalog &amp; Ukuran Bal 2 kg</span>
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        aria-hidden="true"
-                      >
-                        <path d="M5 12h14M13 5l7 7-7 7" />
-                      </svg>
-                    </MotionLink>
-                  )}
+                      <path d="M5 12h14M13 5l7 7-7 7" />
+                    </svg>
+                  </MotionLink>
                 </div>
               </SectionReveal>
 
@@ -344,8 +328,19 @@ export function LandingExperience({ products, settings }) {
                   <div className="mt-5 border-t border-subtle pt-4">
                     {hampersVariant && (
                       <div className="mb-4 flex items-baseline justify-between gap-2">
-                        <span className="text-xs font-medium text-muted">
-                          {hampersVariant.size_label}
+                        <span className="text-xs font-medium text-muted tabular-nums">
+                          {hampersVariant.size_label} ·{" "}
+                          <span
+                            className={
+                              hampersStock > 0
+                                ? "font-semibold text-forest"
+                                : "font-semibold text-chili-hover"
+                            }
+                          >
+                            {hampersStock > 0
+                              ? `Sisa ${hampersStock}`
+                              : "Stok habis"}
+                          </span>
                         </span>
                         <span className="text-lg font-bold text-ink tabular-nums">
                           {formatRupiah(hampersVariant.sell_price)}

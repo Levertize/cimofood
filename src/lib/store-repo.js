@@ -3,10 +3,13 @@ import path from "node:path";
 import { cookies } from "next/headers";
 import {
   COURIERS,
+  DEFAULT_PRODUCT_IMAGE_URL,
   DEFAULT_QRIS_IMAGE_URL,
   INITIAL_PRODUCTS,
   INITIAL_SITE_SETTINGS,
   ORDER_STATUS_META,
+  PAYMENT_DEADLINE_HOURS,
+  isUnpaidOrderStatus,
 } from "./constants";
 import { generateOrderCode, normalizeWhatsapp } from "./pricing";
 import {
@@ -50,7 +53,101 @@ async function enrichOrderWithMedia(admin, row) {
 
 const LOCAL_DB_PATH = path.join(process.cwd(), ".local-data.json");
 const PREVIEW_COOKIE = "cimofood_preview_admin";
+const PAYMENT_DEADLINE_MS = PAYMENT_DEADLINE_HOURS * 60 * 60 * 1000;
+const AUTO_EXPIRE_CANCEL_REASON =
+  "Otomatis dibatalkan karena melewati batas waktu pembayaran 24 jam.";
 let memoryFallbackDb = null;
+
+function isOrderPaymentExpired(order) {
+  if (!order) return false;
+  if (!isUnpaidOrderStatus(order.status)) return false;
+  if (order.payment_proof_url) return false;
+  if (order.payment_method === "cod_tunai") return false;
+  const expiresAt = order.payment_expires_at
+    ? new Date(order.payment_expires_at).getTime()
+    : order.created_at
+    ? new Date(order.created_at).getTime() + PAYMENT_DEADLINE_MS
+    : 0;
+  return expiresAt > 0 && expiresAt <= Date.now();
+}
+
+function expireOverdueLocalOrders(db) {
+  let changed = false;
+  const nowIso = new Date().toISOString();
+  for (const order of db.orders || []) {
+    if (!isOrderPaymentExpired(order)) continue;
+    adjustLocalStock(
+      db.products,
+      (order.items || []).map((it) => ({
+        variantId: it.variant_id,
+        delta: Number(it.quantity || 0),
+        label: `${it.product_name} (${it.size_label})`,
+      }))
+    );
+    order.status = "dibatalkan";
+    order.cancel_reason = AUTO_EXPIRE_CANCEL_REASON;
+    order.payment_expires_at = null;
+    order.updated_at = nowIso;
+    changed = true;
+  }
+  return changed;
+}
+
+async function expireOverdueSupabaseOrders(admin, onlyOrderId = null) {
+  const nowIso = new Date().toISOString();
+  let query = admin
+    .from("orders")
+    .select("id, status, payment_method, payment_proof_url, payment_expires_at, created_at, order_items(*)")
+    .in("status", ["menunggu_pembayaran", "menunggu_konfirmasi"])
+    .is("payment_proof_url", null);
+
+  if (onlyOrderId) {
+    query = query.eq("id", onlyOrderId);
+  }
+
+  const { data: candidates, error } = await query;
+  if (error || !Array.isArray(candidates) || candidates.length === 0) {
+    return 0;
+  }
+
+  let expiredCount = 0;
+  for (const row of candidates) {
+    if (!isOrderPaymentExpired(row)) continue;
+
+    // Conditional update prevents double-restock across concurrent requests.
+    const { data: flipped, error: flipErr } = await admin
+      .from("orders")
+      .update({
+        status: "dibatalkan",
+        cancel_reason: AUTO_EXPIRE_CANCEL_REASON,
+        payment_expires_at: null,
+        updated_at: nowIso,
+      })
+      .eq("id", row.id)
+      .eq("status", row.status)
+      .is("payment_proof_url", null)
+      .select("id")
+      .maybeSingle();
+
+    if (flipErr || !flipped) continue;
+
+    try {
+      await adjustSupabaseStock(
+        admin,
+        (row.order_items || []).map((it) => ({
+          variantId: it.variant_id,
+          delta: Number(it.quantity || 0),
+          label: `${it.product_name} (${it.size_label})`,
+        }))
+      );
+    } catch {
+      // Tetap biarkan status dibatalkan bila varian sudah dihapus admin
+    }
+    expiredCount += 1;
+  }
+
+  return expiredCount;
+}
 
 export function getAllowedAdminEmails() {
   return String(process.env.ADMIN_EMAILS || "")
@@ -120,12 +217,174 @@ function isSupabaseNetworkError(err) {
   );
 }
 
+function normalizeVariant(v) {
+  const stockQty =
+    v.stock_qty !== undefined && v.stock_qty !== null
+      ? Math.max(0, Math.round(Number(v.stock_qty)))
+      : v.is_available
+      ? 20
+      : 0;
+  return {
+    ...v,
+    stock_qty: stockQty,
+    is_available: stockQty > 0,
+  };
+}
+
+function normalizeProduct(p) {
+  return {
+    ...p,
+    variants: (p.variants || []).map(normalizeVariant),
+  };
+}
+
+function adjustLocalStock(products, adjustments) {
+  const variantLookup = new Map();
+  for (const prod of products) {
+    for (const v of prod.variants || []) {
+      const normalized = normalizeVariant(v);
+      v.stock_qty = normalized.stock_qty;
+      v.is_available = normalized.is_available;
+      variantLookup.set(v.id, v);
+    }
+  }
+
+  for (const entry of adjustments) {
+    if (!entry.variantId || !entry.delta) continue;
+    const target = variantLookup.get(entry.variantId);
+    if (!target) {
+      if (entry.delta < 0) {
+        throw new Error(`${entry.label || "Varian produk"} tidak ditemukan.`);
+      }
+      continue;
+    }
+    if (entry.delta < 0 && target.stock_qty < Math.abs(entry.delta)) {
+      throw new Error(
+        target.stock_qty <= 0
+          ? `${entry.label || "Produk ini"} sedang habis.`
+          : `Stok ${entry.label || "produk ini"} hanya tersisa ${target.stock_qty}.`
+      );
+    }
+  }
+
+  for (const entry of adjustments) {
+    if (!entry.variantId || !entry.delta) continue;
+    const target = variantLookup.get(entry.variantId);
+    if (!target) continue;
+    const nextQty = Math.max(0, target.stock_qty + entry.delta);
+    target.stock_qty = nextQty;
+    target.is_available = nextQty > 0;
+  }
+}
+
+async function adjustSupabaseStock(admin, adjustments) {
+  const applied = [];
+
+  async function rollback() {
+    for (let i = applied.length - 1; i >= 0; i--) {
+      const item = applied[i];
+      const reverseDelta = -item.delta;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const { data: row } = await admin
+          .from("product_variants")
+          .select("id, stock_qty")
+          .eq("id", item.variantId)
+          .maybeSingle();
+        if (!row) break;
+        const currentQty = Math.max(0, Math.round(Number(row.stock_qty ?? 0)));
+        const nextQty = Math.max(0, currentQty + reverseDelta);
+        const { data: updated } = await admin
+          .from("product_variants")
+          .update({ stock_qty: nextQty, is_available: nextQty > 0 })
+          .eq("id", item.variantId)
+          .eq("stock_qty", row.stock_qty)
+          .select("id")
+          .maybeSingle();
+        if (updated) break;
+      }
+    }
+  }
+
+  for (const entry of adjustments) {
+    if (!entry.variantId || !entry.delta) continue;
+
+    let done = false;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const { data: row, error: fetchErr } = await admin
+        .from("product_variants")
+        .select("id, stock_qty, is_available")
+        .eq("id", entry.variantId)
+        .maybeSingle();
+
+      if (fetchErr) {
+        await rollback();
+        throw new Error(fetchErr.message);
+      }
+
+      if (!row) {
+        if (entry.delta < 0) {
+          await rollback();
+          throw new Error(`${entry.label || "Varian produk"} tidak ditemukan.`);
+        }
+        done = true;
+        break;
+      }
+
+      const currentQty =
+        row.stock_qty !== undefined && row.stock_qty !== null
+          ? Math.max(0, Math.round(Number(row.stock_qty)))
+          : row.is_available
+          ? 20
+          : 0;
+
+      if (entry.delta < 0 && currentQty < Math.abs(entry.delta)) {
+        await rollback();
+        throw new Error(
+          currentQty <= 0
+            ? `${entry.label || "Produk ini"} sedang habis.`
+            : `Stok ${entry.label || "produk ini"} hanya tersisa ${currentQty}.`
+        );
+      }
+
+      const nextQty = Math.max(0, currentQty + entry.delta);
+      const { data: updated, error: updateErr } = await admin
+        .from("product_variants")
+        .update({ stock_qty: nextQty, is_available: nextQty > 0 })
+        .eq("id", entry.variantId)
+        .eq("stock_qty", currentQty)
+        .select("id, stock_qty")
+        .maybeSingle();
+
+      if (updateErr) {
+        await rollback();
+        throw new Error(updateErr.message);
+      }
+
+      if (updated) {
+        applied.push({ variantId: entry.variantId, delta: entry.delta });
+        done = true;
+        break;
+      }
+    }
+
+    if (!done) {
+      await rollback();
+      throw new Error(
+        `Stok ${entry.label || "produk"} baru saja berubah. Muat ulang halaman lalu coba lagi.`
+      );
+    }
+  }
+
+  return rollback;
+}
+
 export async function getCatalogData() {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
     const products = db.products
       .filter((p) => p.is_active)
-      .sort((a, b) => a.sort_order - b.sort_order);
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(normalizeProduct);
     return { products, isPreviewMode: true };
   }
 
@@ -148,7 +407,9 @@ export async function getCatalogData() {
 
     const enriched = (products || []).map((p) => ({
       ...p,
-      variants: (variants || []).filter((v) => v.product_id === p.id),
+      variants: (variants || [])
+        .filter((v) => v.product_id === p.id)
+        .map(normalizeVariant),
     }));
 
     return { products: enriched, isPreviewMode: false };
@@ -156,7 +417,8 @@ export async function getCatalogData() {
     if (isSupabaseNetworkError(err)) {
       const fallbackProducts = structuredClone(INITIAL_PRODUCTS)
         .filter((p) => p.is_active)
-        .sort((a, b) => a.sort_order - b.sort_order);
+        .sort((a, b) => a.sort_order - b.sort_order)
+        .map(normalizeProduct);
       return {
         products: fallbackProducts,
         isPreviewMode: true,
@@ -170,9 +432,9 @@ export async function getCatalogData() {
 export async function getAdminCatalogData() {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
-    const products = [...db.products].sort(
-      (a, b) => a.sort_order - b.sort_order
-    );
+    const products = [...db.products]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(normalizeProduct);
     return { products, isPreviewMode: true };
   }
 
@@ -193,7 +455,9 @@ export async function getAdminCatalogData() {
 
   const enriched = (products || []).map((p) => ({
     ...p,
-    variants: (variants || []).filter((v) => v.product_id === p.id),
+    variants: (variants || [])
+      .filter((v) => v.product_id === p.id)
+      .map(normalizeVariant),
   }));
 
   return { products: enriched, isPreviewMode: false };
@@ -249,6 +513,9 @@ export async function createOrder(input) {
   const customerWhatsapp = normalizeWhatsapp(input.customerWhatsapp);
   const rawShippingAddress = String(input.shippingAddress || "").trim();
   const courier = String(input.courier || "").trim();
+  const requestedPaymentMethod = String(input.paymentMethod || "qris")
+    .trim()
+    .toLowerCase();
   const notes = String(input.notes || "").trim();
   const referralCode = String(input.referralCode || "").trim() || null;
   const itemsInput = Array.isArray(input.items) ? input.items : [];
@@ -257,7 +524,10 @@ export async function createOrder(input) {
     throw new Error("Nama penerima wajib diisi minimal 2 karakter.");
   }
   if (!customerWhatsapp || customerWhatsapp.length < 9) {
-    throw new Error("Nomor WhatsApp tidak valid.");
+    throw new Error("Nomor HP / WhatsApp tidak valid.");
+  }
+  if (!rawShippingAddress || rawShippingAddress.length < 5) {
+    throw new Error("Alamat pengiriman atau titik COD wajib diisi minimal 5 karakter.");
   }
   if (!COURIERS.some((c) => c.id === courier)) {
     throw new Error("Pilih metode pengantaran yang tersedia.");
@@ -266,11 +536,15 @@ export async function createOrder(input) {
     throw new Error("Belum ada produk yang dipilih.");
   }
 
-  const shippingAddress =
-    rawShippingAddress ||
-    (courier === "Luar Kota via Shopee"
-      ? "Luar Kota / Provinsi via Shopee (alamat pengiriman dikonfirmasi di WA)"
-      : "COD Area Dekat Purwokerto & Sekitarnya (titik temu dikonfirmasi di WA)");
+  // Luar Kota via Shopee selalu wajib QRIS di awal; COD Purwokerto bebas pilih COD Tunai atau QRIS.
+  const paymentMethod =
+    courier === "COD Area Dekat" && requestedPaymentMethod === "cod_tunai"
+      ? "cod_tunai"
+      : "qris";
+  const initialStatus =
+    paymentMethod === "cod_tunai" ? "dikemas" : "menunggu_pembayaran";
+
+  const shippingAddress = rawShippingAddress;
 
   const { products } = await getCatalogData();
   const { settings } = await getSiteSettings();
@@ -279,26 +553,39 @@ export async function createOrder(input) {
   const variantMap = new Map();
   for (const prod of products) {
     for (const v of prod.variants || []) {
-      variantMap.set(v.id, { ...v, product_name: prod.name });
+      variantMap.set(v.id, { ...normalizeVariant(v), product_name: prod.name });
     }
   }
 
-  let subtotalSell = 0;
-  let subtotalBase = 0;
-  const orderItems = [];
-
+  // Merge duplicate variantIds so per-variant stock validation is exact.
+  const mergedQtyMap = new Map();
   for (const entry of itemsInput) {
     const qty = Number(entry.quantity || 0);
     if (!Number.isInteger(qty) || qty <= 0 || qty > 100) {
       throw new Error("Jumlah item tidak valid.");
     }
-    const variant = variantMap.get(entry.variantId);
+    const prevQty = mergedQtyMap.get(entry.variantId) || 0;
+    mergedQtyMap.set(entry.variantId, prevQty + qty);
+  }
+
+  let subtotalSell = 0;
+  let subtotalBase = 0;
+  const orderItems = [];
+  const stockDeductions = [];
+
+  for (const [variantId, qty] of mergedQtyMap.entries()) {
+    const variant = variantMap.get(variantId);
     if (!variant) {
       throw new Error("Salah satu varian produk tidak ditemukan.");
     }
-    if (!variant.is_available) {
+    if (variant.stock_qty <= 0 || !variant.is_available) {
       throw new Error(
         `${variant.product_name} (${variant.size_label}) sedang habis.`
+      );
+    }
+    if (qty > variant.stock_qty) {
+      throw new Error(
+        `Stok ${variant.product_name} (${variant.size_label}) hanya tersisa ${variant.stock_qty}.`
       );
     }
 
@@ -312,15 +599,26 @@ export async function createOrder(input) {
       unit_base_price: variant.base_price,
       unit_sell_price: variant.sell_price,
     });
+    stockDeductions.push({
+      variantId: variant.id,
+      delta: -qty,
+      label: `${variant.product_name} (${variant.size_label})`,
+    });
   }
 
   const orderCode = generateOrderCode();
-  const nowIso = new Date().toISOString();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const paymentExpiresAt =
+    paymentMethod === "qris"
+      ? new Date(nowMs + PAYMENT_DEADLINE_MS).toISOString()
+      : null;
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
+    adjustLocalStock(db.products, stockDeductions);
     const newOrder = {
-      id: `ord-${Date.now()}`,
+      id: `ord-${nowMs}`,
       order_code: orderCode,
       customer_name: customerName,
       customer_whatsapp: customerWhatsapp,
@@ -331,16 +629,18 @@ export async function createOrder(input) {
       packing_fee: packingFee,
       shipping_cost: 0,
       total_amount: subtotalSell + packingFee,
-      status: "menunggu_konfirmasi",
+      status: initialStatus,
       payment_proof_url: null,
       payment_provider: null,
       payment_order_id: null,
       payment_snap_token: null,
       payment_redirect_url: null,
-      payment_method: null,
+      payment_method: paymentMethod,
       payment_reference: null,
       payment_fee: 0,
       paid_at: null,
+      payment_expires_at: paymentExpiresAt,
+      cancel_reason: null,
       tracking_number: null,
       packing_proof_url: null,
       referral_code: referralCode,
@@ -355,6 +655,8 @@ export async function createOrder(input) {
   }
 
   const admin = createSupabaseAdminClient();
+  const rollbackStock = await adjustSupabaseStock(admin, stockDeductions);
+
   const { data: orderRow, error: orderErr } = await admin
     .from("orders")
     .insert({
@@ -368,14 +670,20 @@ export async function createOrder(input) {
       packing_fee: packingFee,
       shipping_cost: 0,
       total_amount: subtotalSell + packingFee,
-      status: "menunggu_konfirmasi",
+      status: initialStatus,
+      payment_method: paymentMethod,
+      payment_expires_at: paymentExpiresAt,
+      cancel_reason: null,
       referral_code: referralCode,
       notes: notes || null,
     })
     .select("*")
     .single();
 
-  if (orderErr) throw new Error(orderErr.message);
+  if (orderErr) {
+    await rollbackStock();
+    throw new Error(orderErr.message);
+  }
 
   const itemsWithOrderId = orderItems.map((it) => ({
     ...it,
@@ -385,7 +693,11 @@ export async function createOrder(input) {
     .from("order_items")
     .insert(itemsWithOrderId);
 
-  if (itemsErr) throw new Error(itemsErr.message);
+  if (itemsErr) {
+    await admin.from("orders").delete().eq("id", orderRow.id);
+    await rollbackStock();
+    throw new Error(itemsErr.message);
+  }
 
   return { order: { ...orderRow, items: orderItems }, settings };
 }
@@ -401,6 +713,9 @@ export async function trackOrder(orderCode, whatsapp) {
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
+    if (expireOverdueLocalOrders(db)) {
+      await writeLocalDb(db);
+    }
     const found = db.orders.find(
       (o) =>
         o.order_code.toUpperCase() === cleanCode &&
@@ -429,6 +744,20 @@ export async function trackOrder(orderCode, whatsapp) {
     );
   }
 
+  if (isOrderPaymentExpired(order)) {
+    const expired = await expireOverdueSupabaseOrders(admin, order.id);
+    if (expired > 0) {
+      const { data: refreshed } = await admin
+        .from("orders")
+        .select("*, order_items(*)")
+        .eq("id", order.id)
+        .single();
+      if (refreshed) {
+        return { order: await enrichOrderWithMedia(admin, refreshed), settings };
+      }
+    }
+  }
+
   return { order: await enrichOrderWithMedia(admin, order), settings };
 }
 
@@ -444,6 +773,9 @@ export async function attachPaymentProof({
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
+    if (expireOverdueLocalOrders(db)) {
+      await writeLocalDb(db);
+    }
     const idx = db.orders.findIndex(
       (o) =>
         o.order_code.toUpperCase() === cleanCode &&
@@ -452,12 +784,19 @@ export async function attachPaymentProof({
     if (idx === -1) {
       throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
     }
+    const current = db.orders[idx];
+    if (current.status === "dibatalkan") {
+      throw new Error(
+        current.cancel_reason ||
+          "Pesanan ini sudah dibatalkan. Silakan buat pesanan baru di katalog."
+      );
+    }
+    if (current.status === "selesai") {
+      throw new Error("Pesanan ini sudah selesai.");
+    }
     db.orders[idx].payment_proof_url = toDataUrl();
-    if (
-      ["menunggu_konfirmasi", "menunggu_pembayaran"].includes(
-        db.orders[idx].status
-      )
-    ) {
+    db.orders[idx].payment_expires_at = null;
+    if (isUnpaidOrderStatus(db.orders[idx].status)) {
       db.orders[idx].status = "verifikasi_bayar";
     }
     db.orders[idx].updated_at = new Date().toISOString();
@@ -478,6 +817,23 @@ export async function attachPaymentProof({
     throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
   }
 
+  if (isOrderPaymentExpired(existing)) {
+    await expireOverdueSupabaseOrders(admin, existing.id);
+    throw new Error(
+      "Batas waktu pembayaran 24 jam sudah berakhir. Pesanan otomatis dibatalkan dan stok telah dikembalikan."
+    );
+  }
+
+  if (existing.status === "dibatalkan") {
+    throw new Error(
+      existing.cancel_reason ||
+        "Pesanan ini sudah dibatalkan. Silakan buat pesanan baru di katalog."
+    );
+  }
+  if (existing.status === "selesai") {
+    throw new Error("Pesanan ini sudah selesai.");
+  }
+
   const storagePath = `${existing.order_code}-${Date.now()}.${ext}`;
   await uploadImageToBucket(admin, {
     bucket: "payment-proofs",
@@ -486,9 +842,7 @@ export async function attachPaymentProof({
     mimeType,
   });
 
-  const nextStatus = ["menunggu_konfirmasi", "menunggu_pembayaran"].includes(
-    existing.status
-  )
+  const nextStatus = isUnpaidOrderStatus(existing.status)
     ? "verifikasi_bayar"
     : existing.status;
 
@@ -496,6 +850,7 @@ export async function attachPaymentProof({
     .from("orders")
     .update({
       payment_proof_url: storagePath,
+      payment_expires_at: null,
       status: nextStatus,
       updated_at: new Date().toISOString(),
     })
@@ -509,6 +864,115 @@ export async function attachPaymentProof({
     "payment-proofs",
     existing.payment_proof_url
   );
+  return { order: await enrichOrderWithMedia(admin, updated) };
+}
+
+/**
+ * Cancels an unpaid order on behalf of the buyer and immediately restores variant stock.
+ */
+export async function cancelOrderByBuyer({ orderCode, whatsapp }) {
+  const cleanCode = String(orderCode || "").trim().toUpperCase();
+  const cleanWa = normalizeWhatsapp(whatsapp);
+  if (!cleanCode || !cleanWa) {
+    throw new Error("Kode pesanan dan nomor WhatsApp wajib disertakan.");
+  }
+
+  const buyerCancelReason = "Dibatalkan oleh pembeli sebelum pembayaran.";
+  const nowIso = new Date().toISOString();
+
+  if (!isSupabaseConfigured()) {
+    const db = await readLocalDb();
+    if (expireOverdueLocalOrders(db)) {
+      await writeLocalDb(db);
+    }
+    const idx = db.orders.findIndex(
+      (o) =>
+        o.order_code.toUpperCase() === cleanCode &&
+        normalizeWhatsapp(o.customer_whatsapp) === cleanWa
+    );
+    if (idx === -1) {
+      throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
+    }
+    const existing = db.orders[idx];
+    if (existing.status === "dibatalkan") {
+      return { order: await enrichOrderWithMedia(null, existing) };
+    }
+    if (!isUnpaidOrderStatus(existing.status)) {
+      throw new Error(
+        "Pesanan yang sudah dibayar atau sedang diproses tidak dapat dibatalkan sendiri."
+      );
+    }
+    adjustLocalStock(
+      db.products,
+      (existing.items || []).map((it) => ({
+        variantId: it.variant_id,
+        delta: Number(it.quantity || 0),
+        label: `${it.product_name} (${it.size_label})`,
+      }))
+    );
+    db.orders[idx] = {
+      ...existing,
+      status: "dibatalkan",
+      cancel_reason: buyerCancelReason,
+      payment_expires_at: null,
+      updated_at: nowIso,
+    };
+    await writeLocalDb(db);
+    return { order: await enrichOrderWithMedia(null, db.orders[idx]) };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: existing, error: findErr } = await admin
+    .from("orders")
+    .select("*, order_items(*)")
+    .eq("order_code", cleanCode)
+    .eq("customer_whatsapp", cleanWa)
+    .maybeSingle();
+
+  if (findErr) throw new Error(findErr.message);
+  if (!existing) {
+    throw new Error("Pesanan tidak ditemukan untuk kode & nomor WhatsApp ini.");
+  }
+  if (existing.status === "dibatalkan") {
+    return { order: await enrichOrderWithMedia(admin, existing) };
+  }
+  if (!isUnpaidOrderStatus(existing.status)) {
+    throw new Error(
+      "Pesanan yang sudah dibayar atau sedang diproses tidak dapat dibatalkan sendiri."
+    );
+  }
+
+  const { data: updated, error: updateErr } = await admin
+    .from("orders")
+    .update({
+      status: "dibatalkan",
+      cancel_reason: buyerCancelReason,
+      payment_expires_at: null,
+      updated_at: nowIso,
+    })
+    .eq("id", existing.id)
+    .eq("status", existing.status)
+    .select("*, order_items(*)")
+    .maybeSingle();
+
+  if (updateErr) throw new Error(updateErr.message);
+  if (!updated) {
+    throw new Error("Status pesanan baru saja berubah. Muat ulang halaman.");
+  }
+
+  try {
+    await adjustSupabaseStock(
+      admin,
+      (existing.order_items || []).map((it) => ({
+        variantId: it.variant_id,
+        delta: Number(it.quantity || 0),
+        label: `${it.product_name} (${it.size_label})`,
+      }))
+    );
+  } catch {
+    // Abaikan jika varian produk sudah dihapus admin
+  }
+
   return { order: await enrichOrderWithMedia(admin, updated) };
 }
 
@@ -536,9 +1000,9 @@ export async function confirmOrderReceipt({ orderCode, whatsapp }) {
     if (existing.status === "selesai") {
       return { order: await enrichOrderWithMedia(null, existing) };
     }
-    if (!["dikirim", "dibayar", "dikemas"].includes(existing.status)) {
+    if (existing.status !== "dikirim") {
       throw new Error(
-        "Konfirmasi penerimaan tersedia setelah admin memproses atau mengirim pesanan."
+        "Konfirmasi penerimaan tersedia setelah admin mengunggah foto packing dan menandai pesanan Dikirim."
       );
     }
     db.orders[idx].status = "selesai";
@@ -562,9 +1026,9 @@ export async function confirmOrderReceipt({ orderCode, whatsapp }) {
   if (existing.status === "selesai") {
     return { order: await enrichOrderWithMedia(admin, existing) };
   }
-  if (!["dikirim", "dibayar", "dikemas"].includes(existing.status)) {
+  if (existing.status !== "dikirim") {
     throw new Error(
-      "Konfirmasi penerimaan tersedia setelah admin memproses atau mengirim pesanan."
+      "Konfirmasi penerimaan tersedia setelah admin mengunggah foto packing dan menandai pesanan Dikirim."
     );
   }
 
@@ -694,12 +1158,17 @@ export async function signOutAdmin() {
 export async function listAdminOrders() {
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
+    if (expireOverdueLocalOrders(db)) {
+      await writeLocalDb(db);
+    }
     return Promise.all(
       db.orders.map((order) => enrichOrderWithMedia(null, order))
     );
   }
 
   const admin = createSupabaseAdminClient();
+  await expireOverdueSupabaseOrders(admin);
+
   const { data, error } = await admin
     .from("orders")
     .select("*, order_items(*)")
@@ -730,10 +1199,17 @@ export async function updateAdminOrder(orderId, payload) {
     payload.notes !== undefined
       ? String(payload.notes || "").trim() || null
       : undefined;
+  const nextCancelReason =
+    payload.cancel_reason !== undefined
+      ? String(payload.cancel_reason || "").trim() || null
+      : undefined;
 
   if (nextStatus && !ORDER_STATUS_META[nextStatus]) {
     throw new Error("Status pesanan tidak valid.");
   }
+
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
 
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
@@ -741,6 +1217,36 @@ export async function updateAdminOrder(orderId, payload) {
     if (idx === -1) throw new Error("Pesanan tidak ditemukan.");
 
     const current = db.orders[idx];
+    const resolvedStatus = nextStatus || current.status;
+    if (resolvedStatus === "dikirim" && !current.packing_proof_url) {
+      throw new Error(
+        "Unggah Foto Bukti Packing 4 Lapis terlebih dahulu sebelum mengubah status menjadi Dikirim."
+      );
+    }
+
+    const prevCanceled = current.status === "dibatalkan";
+    const willCancel = resolvedStatus === "dibatalkan";
+
+    if (!prevCanceled && willCancel) {
+      adjustLocalStock(
+        db.products,
+        (current.items || []).map((it) => ({
+          variantId: it.variant_id,
+          delta: Number(it.quantity || 0),
+          label: `${it.product_name} (${it.size_label})`,
+        }))
+      );
+    } else if (prevCanceled && !willCancel) {
+      adjustLocalStock(
+        db.products,
+        (current.items || []).map((it) => ({
+          variantId: it.variant_id,
+          delta: -Number(it.quantity || 0),
+          label: `${it.product_name} (${it.size_label})`,
+        }))
+      );
+    }
+
     const shippingCost =
       nextShipping !== undefined ? nextShipping : current.shipping_cost;
     const totalAmount =
@@ -750,11 +1256,39 @@ export async function updateAdminOrder(orderId, payload) {
     const shippingChanged =
       Number(shippingCost) !== Number(current.shipping_cost);
 
+    let nextExpiresAt = current.payment_expires_at ?? null;
+    let nextPaidAt = current.paid_at ?? null;
+    let resolvedCancelReason = current.cancel_reason ?? null;
+
+    if (resolvedStatus === "dikemas" || resolvedStatus === "dibayar") {
+      nextExpiresAt = null;
+      if (current.payment_method !== "cod_tunai" && !nextPaidAt) {
+        nextPaidAt = nowIso;
+      }
+      resolvedCancelReason = null;
+    } else if (
+      resolvedStatus === "menunggu_pembayaran" &&
+      current.status !== "menunggu_pembayaran"
+    ) {
+      nextExpiresAt = new Date(nowMs + PAYMENT_DEADLINE_MS).toISOString();
+      resolvedCancelReason = null;
+    } else if (resolvedStatus === "dibatalkan") {
+      nextExpiresAt = null;
+      resolvedCancelReason =
+        nextCancelReason || current.cancel_reason || "Dibatalkan oleh admin.";
+    } else if (resolvedStatus === "dikirim" || resolvedStatus === "selesai") {
+      nextExpiresAt = null;
+      resolvedCancelReason = null;
+    }
+
     db.orders[idx] = {
       ...current,
       shipping_cost: shippingCost,
       total_amount: totalAmount,
-      status: nextStatus || current.status,
+      status: resolvedStatus,
+      paid_at: nextPaidAt,
+      payment_expires_at: nextExpiresAt,
+      cancel_reason: resolvedCancelReason,
       tracking_number:
         nextTracking !== undefined ? nextTracking : current.tracking_number,
       shipping_address:
@@ -769,7 +1303,7 @@ export async function updateAdminOrder(orderId, payload) {
             payment_redirect_url: null,
           }
         : {}),
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     };
     await writeLocalDb(db);
     return enrichOrderWithMedia(null, db.orders[idx]);
@@ -778,11 +1312,42 @@ export async function updateAdminOrder(orderId, payload) {
   const admin = createSupabaseAdminClient();
   const { data: current, error: findErr } = await admin
     .from("orders")
-    .select("*")
+    .select("*, order_items(*)")
     .eq("id", orderId)
     .single();
 
   if (findErr || !current) throw new Error("Pesanan tidak ditemukan.");
+
+  const resolvedStatus = nextStatus || current.status;
+  if (resolvedStatus === "dikirim" && !current.packing_proof_url) {
+    throw new Error(
+      "Unggah Foto Bukti Packing 4 Lapis terlebih dahulu sebelum mengubah status menjadi Dikirim."
+    );
+  }
+
+  const prevCanceled = current.status === "dibatalkan";
+  const willCancel = resolvedStatus === "dibatalkan";
+
+  let rollbackStock = null;
+  if (!prevCanceled && willCancel) {
+    rollbackStock = await adjustSupabaseStock(
+      admin,
+      (current.order_items || []).map((it) => ({
+        variantId: it.variant_id,
+        delta: Number(it.quantity || 0),
+        label: `${it.product_name} (${it.size_label})`,
+      }))
+    );
+  } else if (prevCanceled && !willCancel) {
+    rollbackStock = await adjustSupabaseStock(
+      admin,
+      (current.order_items || []).map((it) => ({
+        variantId: it.variant_id,
+        delta: -Number(it.quantity || 0),
+        label: `${it.product_name} (${it.size_label})`,
+      }))
+    );
+  }
 
   const shippingCost =
     nextShipping !== undefined ? nextShipping : current.shipping_cost;
@@ -796,15 +1361,39 @@ export async function updateAdminOrder(orderId, payload) {
   const updateFields = {
     shipping_cost: shippingCost,
     total_amount: totalAmount,
-    status: nextStatus || current.status,
+    status: resolvedStatus,
     tracking_number:
       nextTracking !== undefined ? nextTracking : current.tracking_number,
     ...(nextAddress !== undefined && nextAddress
       ? { shipping_address: nextAddress }
       : {}),
     ...(nextNotes !== undefined ? { notes: nextNotes } : {}),
-    updated_at: new Date().toISOString(),
+    updated_at: nowIso,
   };
+
+  if (resolvedStatus === "dikemas" || resolvedStatus === "dibayar") {
+    updateFields.payment_expires_at = null;
+    updateFields.cancel_reason = null;
+    if (current.payment_method !== "cod_tunai" && !current.paid_at) {
+      updateFields.paid_at = nowIso;
+    }
+  } else if (
+    resolvedStatus === "menunggu_pembayaran" &&
+    current.status !== "menunggu_pembayaran"
+  ) {
+    updateFields.payment_expires_at = new Date(
+      nowMs + PAYMENT_DEADLINE_MS
+    ).toISOString();
+    updateFields.cancel_reason = null;
+  } else if (resolvedStatus === "dibatalkan") {
+    updateFields.payment_expires_at = null;
+    updateFields.cancel_reason =
+      nextCancelReason || current.cancel_reason || "Dibatalkan oleh admin.";
+  } else if (resolvedStatus === "dikirim" || resolvedStatus === "selesai") {
+    updateFields.payment_expires_at = null;
+    updateFields.cancel_reason = null;
+  }
+
   if (shippingChanged && !current.paid_at) {
     updateFields.payment_order_id = null;
     updateFields.payment_snap_token = null;
@@ -818,23 +1407,446 @@ export async function updateAdminOrder(orderId, payload) {
     .select("*, order_items(*)")
     .single();
 
-  if (updateErr) throw new Error(updateErr.message);
+  if (updateErr) {
+    if (rollbackStock) await rollbackStock();
+    throw new Error(updateErr.message);
+  }
   return enrichOrderWithMedia(admin, updated);
 }
 
-export async function updateVariant(variantId, payload) {
+function slugifyProductName(name) {
+  const cleaned = String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/^cimoring\s+/i, "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned || `produk-${Date.now().toString(36)}`;
+}
+
+function buildUniqueSlug(baseSlug, existingSlugs) {
+  if (!existingSlugs.has(baseSlug)) return baseSlug;
+  let suffix = 2;
+  while (existingSlugs.has(`${baseSlug}-${suffix}`)) {
+    suffix += 1;
+  }
+  return `${baseSlug}-${suffix}`;
+}
+
+function parseVariantPayload(raw, { requireSizeLabel = true } = {}) {
+  const sizeLabel = String(raw?.size_label ?? "").trim();
+  if (requireSizeLabel && !sizeLabel) {
+    throw new Error("Label ukuran wajib diisi (contoh: 200 g, 500 g, Bal 2 kg).");
+  }
+  if (sizeLabel.length > 60) {
+    throw new Error("Label ukuran maksimal 60 karakter.");
+  }
+
+  const parsedWeight =
+    raw?.weight_grams !== undefined && raw?.weight_grams !== ""
+      ? Math.round(Number(raw.weight_grams))
+      : 250;
+  if (Number.isNaN(parsedWeight) || parsedWeight < 0) {
+    throw new Error("Berat kemasan harus berupa angka minimal 0 gram.");
+  }
+
+  const parsedBase =
+    raw?.base_price !== undefined && raw?.base_price !== ""
+      ? Math.round(Number(raw.base_price))
+      : 0;
+  if (Number.isNaN(parsedBase) || parsedBase < 0) {
+    throw new Error("Harga dasar harus berupa angka minimal 0.");
+  }
+
+  const parsedSell =
+    raw?.sell_price !== undefined && raw?.sell_price !== ""
+      ? Math.round(Number(raw.sell_price))
+      : 0;
+  if (Number.isNaN(parsedSell) || parsedSell < 0) {
+    throw new Error("Harga jual web harus berupa angka minimal 0.");
+  }
+
+  const hasShopee =
+    raw?.shopee_price !== undefined &&
+    raw?.shopee_price !== "" &&
+    raw?.shopee_price !== null;
+  const parsedShopee = hasShopee ? Math.round(Number(raw.shopee_price)) : null;
+  if (hasShopee && (Number.isNaN(parsedShopee) || parsedShopee < 0)) {
+    throw new Error("Harga Shopee harus berupa angka minimal 0.");
+  }
+
+  const parsedStock =
+    raw?.stock_qty !== undefined && raw?.stock_qty !== ""
+      ? Math.round(Number(raw.stock_qty))
+      : 0;
+  if (Number.isNaN(parsedStock) || parsedStock < 0) {
+    throw new Error("Jumlah stok harus berupa angka minimal 0.");
+  }
+
+  const stockNote =
+    raw?.stock_note !== undefined
+      ? String(raw.stock_note || "").trim() || null
+      : null;
+
+  return {
+    size_label: sizeLabel,
+    weight_grams: parsedWeight,
+    base_price: parsedBase,
+    sell_price: parsedSell,
+    shopee_price: parsedShopee,
+    stock_qty: parsedStock,
+    is_available: parsedStock > 0,
+    stock_note: stockNote,
+  };
+}
+
+function sortProductVariants(variants = []) {
+  return [...variants]
+    .map(normalizeVariant)
+    .sort((a, b) => Number(a.weight_grams ?? 0) - Number(b.weight_grams ?? 0));
+}
+
+export async function createProduct(payload) {
+  const cleanName = String(payload?.name || "").trim();
+  if (cleanName.length < 2) {
+    throw new Error("Nama produk wajib diisi minimal 2 karakter.");
+  }
+  if (cleanName.length > 100) {
+    throw new Error("Nama produk maksimal 100 karakter.");
+  }
+
+  const category = payload?.category === "hampers" ? "hampers" : "varian";
+  const description = String(payload?.description || "").trim();
+  const isActive =
+    payload?.is_active !== undefined ? Boolean(payload.is_active) : true;
+
+  const rawVariants = Array.isArray(payload?.variants) ? payload.variants : [];
+  if (rawVariants.length === 0) {
+    throw new Error("Tambahkan minimal 1 ukuran kemasan untuk produk baru.");
+  }
+  const parsedVariants = rawVariants.map((item) =>
+    parseVariantPayload(item, { requireSizeLabel: true })
+  );
+
+  let validatedImage = null;
+  if (payload?.imageFile?.fileBuffer) {
+    validatedImage = validateImageUpload({
+      fileBuffer: payload.imageFile.fileBuffer,
+      mimeType: payload.imageFile.mimeType,
+    });
+  }
+
+  const baseSlug = slugifyProductName(cleanName);
+
+  if (!isSupabaseConfigured()) {
+    const db = await readLocalDb();
+    const existingSlugs = new Set((db.products || []).map((p) => p.slug));
+    const slug = buildUniqueSlug(baseSlug, existingSlugs);
+    const maxSort = (db.products || []).reduce(
+      (max, p) => Math.max(max, Number(p.sort_order ?? 0)),
+      0
+    );
+
+    const productId = `prod-${slug}-${Date.now().toString(36)}`;
+    const imageUrl = validatedImage
+      ? validatedImage.toDataUrl()
+      : String(payload?.image_url || "").trim() || DEFAULT_PRODUCT_IMAGE_URL;
+
+    const createdVariants = parsedVariants.map((v, idx) => ({
+      id: `var-${slug}-${Date.now().toString(36)}-${idx + 1}`,
+      product_id: productId,
+      ...v,
+    }));
+
+    const newProduct = {
+      id: productId,
+      slug,
+      name: cleanName,
+      category,
+      description,
+      image_url: imageUrl,
+      is_active: isActive,
+      sort_order: maxSort + 1,
+      created_at: new Date().toISOString(),
+      variants: sortProductVariants(createdVariants),
+    };
+
+    db.products.push(newProduct);
+    await writeLocalDb(db);
+    return newProduct;
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: existingRows, error: listErr } = await admin
+    .from("products")
+    .select("slug, sort_order");
+
+  if (listErr) throw new Error(listErr.message);
+
+  const existingSlugs = new Set((existingRows || []).map((p) => p.slug));
+  const slug = buildUniqueSlug(baseSlug, existingSlugs);
+  const maxSort = (existingRows || []).reduce(
+    (max, p) => Math.max(max, Number(p.sort_order ?? 0)),
+    0
+  );
+
+  let imageUrl =
+    String(payload?.image_url || "").trim() || DEFAULT_PRODUCT_IMAGE_URL;
+  let uploadedObjectPath = null;
+
+  if (validatedImage) {
+    uploadedObjectPath = `products/${slug}-${Date.now()}.${validatedImage.ext}`;
+    const { publicUrl } = await uploadImageToBucket(admin, {
+      bucket: "product-images",
+      objectPath: uploadedObjectPath,
+      fileBuffer: payload.imageFile.fileBuffer,
+      mimeType: payload.imageFile.mimeType,
+      isPublic: true,
+    });
+    imageUrl = publicUrl || DEFAULT_PRODUCT_IMAGE_URL;
+  }
+
+  const { data: productRow, error: prodErr } = await admin
+    .from("products")
+    .insert({
+      slug,
+      name: cleanName,
+      category,
+      description,
+      image_url: imageUrl,
+      is_active: isActive,
+      sort_order: maxSort + 1,
+    })
+    .select("*")
+    .single();
+
+  if (prodErr) {
+    if (uploadedObjectPath) {
+      await removeStorageObjectQuietly(
+        admin,
+        "product-images",
+        uploadedObjectPath
+      );
+    }
+    throw new Error(prodErr.message);
+  }
+
+  const variantRowsToInsert = parsedVariants.map((v) => ({
+    product_id: productRow.id,
+    ...v,
+  }));
+
+  const { data: createdVariants, error: varErr } = await admin
+    .from("product_variants")
+    .insert(variantRowsToInsert)
+    .select("*");
+
+  if (varErr) {
+    await admin.from("products").delete().eq("id", productRow.id);
+    if (uploadedObjectPath) {
+      await removeStorageObjectQuietly(
+        admin,
+        "product-images",
+        uploadedObjectPath
+      );
+    }
+    throw new Error(varErr.message);
+  }
+
+  return {
+    ...productRow,
+    variants: sortProductVariants(createdVariants || []),
+  };
+}
+
+export async function deleteProduct(productId) {
+  if (!productId) {
+    throw new Error("ID produk wajib disertakan.");
+  }
+
+  if (!isSupabaseConfigured()) {
+    const db = await readLocalDb();
+    const idx = db.products.findIndex((p) => p.id === productId);
+    if (idx === -1) throw new Error("Produk tidak ditemukan.");
+    const [removed] = db.products.splice(idx, 1);
+    await writeLocalDb(db);
+    return { deletedProductId: removed.id, name: removed.name };
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: existing, error: findErr } = await admin
+    .from("products")
+    .select("id, name, image_url")
+    .eq("id", productId)
+    .maybeSingle();
+
+  if (findErr) throw new Error(findErr.message);
+  if (!existing) throw new Error("Produk tidak ditemukan.");
+
+  const { error: delErr } = await admin
+    .from("products")
+    .delete()
+    .eq("id", productId);
+
+  if (delErr) throw new Error(delErr.message);
+
+  await removeStorageObjectQuietly(admin, "product-images", existing.image_url);
+  return { deletedProductId: existing.id, name: existing.name };
+}
+
+export async function createVariant(productId, payload) {
+  if (!productId) {
+    throw new Error("ID produk wajib disertakan.");
+  }
+  const parsed = parseVariantPayload(payload, { requireSizeLabel: true });
+
+  if (!isSupabaseConfigured()) {
+    const db = await readLocalDb();
+    const prod = db.products.find((p) => p.id === productId);
+    if (!prod) throw new Error("Produk tidak ditemukan.");
+
+    const newVariant = normalizeVariant({
+      id: `var-${prod.slug}-${Date.now().toString(36)}`,
+      product_id: prod.id,
+      ...parsed,
+    });
+    prod.variants = sortProductVariants([...(prod.variants || []), newVariant]);
+    await writeLocalDb(db);
+    return newVariant;
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: prod, error: findErr } = await admin
+    .from("products")
+    .select("id")
+    .eq("id", productId)
+    .maybeSingle();
+
+  if (findErr) throw new Error(findErr.message);
+  if (!prod) throw new Error("Produk tidak ditemukan.");
+
+  const { data, error } = await admin
+    .from("product_variants")
+    .insert({
+      product_id: productId,
+      ...parsed,
+    })
+    .select("*")
+    .single();
+
+  if (error) throw new Error(error.message);
+  return normalizeVariant(data);
+}
+
+export async function deleteVariant(variantId) {
+  if (!variantId) {
+    throw new Error("ID ukuran wajib disertakan.");
+  }
+
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
     for (const prod of db.products) {
       const idx = (prod.variants || []).findIndex((v) => v.id === variantId);
       if (idx !== -1) {
-        const cur = prod.variants[idx];
+        if ((prod.variants || []).length <= 1) {
+          throw new Error(
+            "Produk harus memiliki minimal 1 ukuran. Hapus produknya jika ingin menghapus seluruhnya."
+          );
+        }
+        const [removed] = prod.variants.splice(idx, 1);
+        await writeLocalDb(db);
+        return {
+          deletedVariantId: removed.id,
+          productId: prod.id,
+          sizeLabel: removed.size_label,
+        };
+      }
+    }
+    throw new Error("Varian ukuran tidak ditemukan.");
+  }
+
+  const admin = createSupabaseAdminClient();
+  const { data: existing, error: findErr } = await admin
+    .from("product_variants")
+    .select("id, product_id, size_label")
+    .eq("id", variantId)
+    .maybeSingle();
+
+  if (findErr) throw new Error(findErr.message);
+  if (!existing) throw new Error("Varian ukuran tidak ditemukan.");
+
+  const { count, error: countErr } = await admin
+    .from("product_variants")
+    .select("id", { count: "exact", head: true })
+    .eq("product_id", existing.product_id);
+
+  if (countErr) throw new Error(countErr.message);
+  if ((count ?? 0) <= 1) {
+    throw new Error(
+      "Produk harus memiliki minimal 1 ukuran. Hapus produknya jika ingin menghapus seluruhnya."
+    );
+  }
+
+  const { error: delErr } = await admin
+    .from("product_variants")
+    .delete()
+    .eq("id", variantId);
+
+  if (delErr) throw new Error(delErr.message);
+  return {
+    deletedVariantId: existing.id,
+    productId: existing.product_id,
+    sizeLabel: existing.size_label,
+  };
+}
+
+export async function updateVariant(variantId, payload) {
+  const hasStockQty =
+    payload.stock_qty !== undefined && payload.stock_qty !== "";
+  const parsedStockQty = hasStockQty
+    ? Math.max(0, Math.round(Number(payload.stock_qty)))
+    : undefined;
+  if (hasStockQty && Number.isNaN(parsedStockQty)) {
+    throw new Error("Jumlah stok harus berupa angka valid.");
+  }
+
+  const hasSizeLabel = payload.size_label !== undefined;
+  const cleanSizeLabel = hasSizeLabel ? String(payload.size_label || "").trim() : undefined;
+  if (hasSizeLabel && !cleanSizeLabel) {
+    throw new Error("Label ukuran tidak boleh kosong.");
+  }
+
+  const hasWeight = payload.weight_grams !== undefined && payload.weight_grams !== "";
+  const parsedWeight = hasWeight
+    ? Math.max(0, Math.round(Number(payload.weight_grams)))
+    : undefined;
+  if (hasWeight && Number.isNaN(parsedWeight)) {
+    throw new Error("Berat kemasan harus berupa angka valid.");
+  }
+
+  if (!isSupabaseConfigured()) {
+    const db = await readLocalDb();
+    for (const prod of db.products) {
+      const idx = (prod.variants || []).findIndex((v) => v.id === variantId);
+      if (idx !== -1) {
+        const cur = normalizeVariant(prod.variants[idx]);
+        let nextStock = cur.stock_qty;
+        if (parsedStockQty !== undefined) {
+          nextStock = parsedStockQty;
+        } else if (payload.is_available === false) {
+          nextStock = 0;
+        } else if (payload.is_available === true && nextStock === 0) {
+          nextStock = 1;
+        }
+
         prod.variants[idx] = {
           ...cur,
-          is_available:
-            payload.is_available !== undefined
-              ? Boolean(payload.is_available)
-              : cur.is_available,
+          size_label: cleanSizeLabel !== undefined ? cleanSizeLabel : cur.size_label,
+          weight_grams: parsedWeight !== undefined ? parsedWeight : cur.weight_grams,
+          stock_qty: nextStock,
+          is_available: nextStock > 0,
           base_price:
             payload.base_price !== undefined
               ? Math.max(0, Math.round(Number(payload.base_price)))
@@ -854,8 +1866,10 @@ export async function updateVariant(variantId, payload) {
               ? String(payload.stock_note || "").trim() || null
               : cur.stock_note,
         };
+        const updatedVariant = normalizeVariant(prod.variants[idx]);
+        prod.variants = sortProductVariants(prod.variants);
         await writeLocalDb(db);
-        return prod.variants[idx];
+        return updatedVariant;
       }
     }
     throw new Error("Varian tidak ditemukan.");
@@ -863,8 +1877,19 @@ export async function updateVariant(variantId, payload) {
 
   const admin = createSupabaseAdminClient();
   const updates = {};
-  if (payload.is_available !== undefined)
-    updates.is_available = Boolean(payload.is_available);
+  if (cleanSizeLabel !== undefined) updates.size_label = cleanSizeLabel;
+  if (parsedWeight !== undefined) updates.weight_grams = parsedWeight;
+  if (parsedStockQty !== undefined) {
+    updates.stock_qty = parsedStockQty;
+    updates.is_available = parsedStockQty > 0;
+  } else if (payload.is_available !== undefined) {
+    if (!payload.is_available) {
+      updates.stock_qty = 0;
+      updates.is_available = false;
+    } else {
+      updates.is_available = true;
+    }
+  }
   if (payload.base_price !== undefined)
     updates.base_price = Math.max(0, Math.round(Number(payload.base_price)));
   if (payload.sell_price !== undefined)
@@ -887,46 +1912,113 @@ export async function updateVariant(variantId, payload) {
     .single();
 
   if (error) throw new Error(error.message);
-  return data;
+  return normalizeVariant(data);
 }
 
 export async function updateProduct(productId, payload) {
+  let validatedImage = null;
+  if (payload?.imageFile?.fileBuffer) {
+    validatedImage = validateImageUpload({
+      fileBuffer: payload.imageFile.fileBuffer,
+      mimeType: payload.imageFile.mimeType,
+    });
+  }
+
+  const nextCategory =
+    payload.category !== undefined
+      ? payload.category === "hampers"
+        ? "hampers"
+        : "varian"
+      : undefined;
+
   if (!isSupabaseConfigured()) {
     const db = await readLocalDb();
     const idx = db.products.findIndex((p) => p.id === productId);
     if (idx === -1) throw new Error("Produk tidak ditemukan.");
 
     const cur = db.products[idx];
+    let nextImageUrl = cur.image_url;
+    if (validatedImage) {
+      nextImageUrl = validatedImage.toDataUrl();
+    } else if (payload.removeImage) {
+      nextImageUrl = DEFAULT_PRODUCT_IMAGE_URL;
+    } else if (payload.image_url !== undefined) {
+      nextImageUrl =
+        String(payload.image_url || "").trim() || DEFAULT_PRODUCT_IMAGE_URL;
+    }
+
+    const cleanName =
+      payload.name !== undefined ? String(payload.name || "").trim() : cur.name;
+    if (!cleanName || cleanName.length < 2) {
+      throw new Error("Nama produk wajib diisi minimal 2 karakter.");
+    }
+
     db.products[idx] = {
       ...cur,
       is_active:
         payload.is_active !== undefined
           ? Boolean(payload.is_active)
           : cur.is_active,
-      name:
-        payload.name !== undefined
-          ? String(payload.name || "").trim() || cur.name
-          : cur.name,
+      name: cleanName,
+      category: nextCategory !== undefined ? nextCategory : cur.category,
       description:
         payload.description !== undefined
           ? String(payload.description || "").trim()
           : cur.description,
+      image_url: nextImageUrl,
+      variants: sortProductVariants(cur.variants || []),
     };
     await writeLocalDb(db);
     return db.products[idx];
   }
 
   const admin = createSupabaseAdminClient();
+  const { data: existing, error: findErr } = await admin
+    .from("products")
+    .select("id, slug, image_url")
+    .eq("id", productId)
+    .maybeSingle();
+
+  if (findErr) throw new Error(findErr.message);
+  if (!existing) throw new Error("Produk tidak ditemukan.");
+
   const updates = {};
-  if (payload.is_active !== undefined)
+  if (payload.is_active !== undefined) {
     updates.is_active = Boolean(payload.is_active);
+  }
   if (payload.name !== undefined) {
     const cleanName = String(payload.name || "").trim();
-    if (!cleanName) throw new Error("Nama produk tidak boleh kosong.");
+    if (cleanName.length < 2) {
+      throw new Error("Nama produk wajib diisi minimal 2 karakter.");
+    }
     updates.name = cleanName;
+  }
+  if (nextCategory !== undefined) {
+    updates.category = nextCategory;
   }
   if (payload.description !== undefined) {
     updates.description = String(payload.description || "").trim();
+  }
+
+  let uploadedObjectPath = null;
+  let shouldDeletePrevImage = false;
+  if (validatedImage) {
+    uploadedObjectPath = `products/${existing.slug}-${Date.now()}.${validatedImage.ext}`;
+    const { publicUrl } = await uploadImageToBucket(admin, {
+      bucket: "product-images",
+      objectPath: uploadedObjectPath,
+      fileBuffer: payload.imageFile.fileBuffer,
+      mimeType: payload.imageFile.mimeType,
+      isPublic: true,
+    });
+    updates.image_url = publicUrl || DEFAULT_PRODUCT_IMAGE_URL;
+    shouldDeletePrevImage = true;
+  } else if (payload.removeImage) {
+    updates.image_url = DEFAULT_PRODUCT_IMAGE_URL;
+    shouldDeletePrevImage = true;
+  } else if (payload.image_url !== undefined) {
+    updates.image_url =
+      String(payload.image_url || "").trim() || DEFAULT_PRODUCT_IMAGE_URL;
   }
 
   const { data, error } = await admin
@@ -936,9 +2028,23 @@ export async function updateProduct(productId, payload) {
     .select("*, product_variants(*)")
     .single();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    if (uploadedObjectPath) {
+      await removeStorageObjectQuietly(
+        admin,
+        "product-images",
+        uploadedObjectPath
+      );
+    }
+    throw new Error(error.message);
+  }
+
+  if (shouldDeletePrevImage) {
+    await removeStorageObjectQuietly(admin, "product-images", existing.image_url);
+  }
+
   const { product_variants, ...rest } = data;
-  return { ...rest, variants: product_variants || [] };
+  return { ...rest, variants: sortProductVariants(product_variants || []) };
 }
 
 export async function getBackendReadiness() {

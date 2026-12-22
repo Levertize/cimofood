@@ -1,8 +1,6 @@
 import Link from "next/link";
-import { normalizeWhatsapp } from "@/lib/pricing";
 
 export function SiteFooter({ settings }) {
-  const adminWa = normalizeWhatsapp(settings?.admin_whatsapp);
   const pirt =
     settings?.pirt_number && !settings.pirt_number.startsWith("[")
       ? settings.pirt_number
@@ -33,22 +31,34 @@ export function SiteFooter({ settings }) {
               <p className="text-sm font-semibold text-ink">Halaman</p>
               <ul className="mt-2 space-y-1.5 text-sm">
                 <li>
-                  <Link href="/" className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline">
+                  <Link
+                    href="/"
+                    className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline"
+                  >
                     Beranda
                   </Link>
                 </li>
                 <li>
-                  <Link href="/katalog" className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline">
+                  <Link
+                    href="/katalog"
+                    className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline"
+                  >
                     Katalog Varian
                   </Link>
                 </li>
                 <li>
-                  <Link href="/cek-pesanan" className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline">
+                  <Link
+                    href="/cek-pesanan"
+                    className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline"
+                  >
                     Cek Pesanan &amp; QRIS
                   </Link>
                 </li>
                 <li>
-                  <Link href="/admin" className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline">
+                  <Link
+                    href="/admin"
+                    className="inline-flex min-h-11 items-center text-muted hover:text-ink underline-offset-4 hover:underline"
+                  >
                     Dasbor Pengelola
                   </Link>
                 </li>
@@ -56,24 +66,19 @@ export function SiteFooter({ settings }) {
             </div>
 
             <div className="space-y-2">
-              <p className="text-sm font-semibold text-ink">Layanan & Pengiriman</p>
-              <p className="text-sm text-muted">
-                Pengantaran: COD Purwokerto &amp; Sekitarnya, Luar Kota via Shopee
+              <p className="text-sm font-semibold text-ink">
+                Layanan &amp; Pengiriman
               </p>
-              {adminWa ? (
-                <a
-                  href={`https://wa.me/${adminWa}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-h-11 items-center rounded-md border border-control bg-surface px-4 text-sm font-semibold text-ink hover:bg-canvas"
-                >
-                  Hubungi Admin via WhatsApp
-                </a>
-              ) : (
-                <p className="text-sm text-muted">
-                  Jam Layanan: Senin - Sabtu (08.00 - 20.00 WIB)
-                </p>
-              )}
+              <p className="text-sm text-muted">
+                Pengantaran: COD Purwokerto &amp; Sekitarnya, Luar Kota via
+                Shopee
+              </p>
+              <p className="text-sm text-muted">
+                Pembayaran: QRIS TOKO ANDREAS &amp; COD Tunai
+              </p>
+              <p className="text-sm text-muted">
+                Jam Layanan: Senin - Sabtu (08.00 - 20.00 WIB)
+              </p>
             </div>
           </div>
         </div>

@@ -39,6 +39,7 @@ export default async function CekPesananPage({ searchParams }) {
       <SiteHeader />
       <main id="main-content" className="flex-1">
         <TrackOrderView
+          key={`${code}|${wa}`}
           initialCode={code}
           initialWa={wa}
           initialResult={initialResult}

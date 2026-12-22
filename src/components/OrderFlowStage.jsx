@@ -15,36 +15,36 @@ const ORDER_BEATS = [
   {
     id: 0,
     num: "01",
-    title: "Pilih Varian & Ukuran",
-    desc: "Pilih rasa Cimoring favorit dan ukuran kemasan sesuai kebutuhan, lalu tentukan COD area dekat atau pengiriman luar kota via Shopee.",
+    title: "Pilih Varian & Cek Sisa Stok",
+    desc: "Pilih rasa Cimoring dan ukuran kemasan sesuai sisa stok yang tampil real-time di website, lalu masukkan keranjang atau langsung ke Checkout.",
     note: "Tersedia 200\u00A0g, 250\u00A0g, 500\u00A0g, hingga bal\u00A02\u00A0kg.",
   },
   {
     id: 1,
     num: "02",
-    title: "Tanya Stok & Tercatat Pending",
-    desc: "Saat kamu konfirmasi, pesanan langsung masuk antrean Pending admin dan membuka chat WhatsApp otomatis untuk memastikan ketersediaan stok.",
-    note: "Kode pesanan langsung tersimpan dan bisa dipantau.",
+    title: "Isi Alamat & Kunci Stok di Web",
+    desc: "Isi nama penerima, nomor HP untuk pelacakan, serta titik COD atau alamat luar kota langsung di halaman Checkout. Stok otomatis berkurang dan diamankan.",
+    note: "Kode pesanan langsung keluar tanpa pindah aplikasi.",
   },
   {
     id: 2,
     num: "03",
-    title: "Bayar QRIS atau COD Dekat",
-    desc: "Pembayaran dilakukan setelah stok dikonfirmasi admin. Area Purwokerto bisa bayar COD, sedangkan luar kota dibayar dulu sebelum dibelikan lewat Shopee.",
-    note: "QRIS resmi TOKO ANDREAS atau bayar di tempat saat COD.",
+    title: "Bayar QRIS 24 Jam atau COD Tunai",
+    desc: "Untuk QRIS TOKO ANDREAS, unggah bukti bayar di website dalam batas waktu 24 jam agar langsung masuk tahap Verifikasi. Area Purwokerto juga bisa pilih COD tunai yang langsung masuk tahap Dikemas.",
+    note: "Batas bayar QRIS 24 jam, otomatis batal jika melewati waktu.",
   },
   {
     id: 3,
     num: "04",
-    title: "Ambil Barang Segar & Packing SOP",
-    desc: "Setelah bayar terverifikasi, tim mengambil produk segar langsung dari rumah produksi lalu mengemasnya dengan empat lapis pelindung.",
-    note: "Biaya packing Rp2.000/pesanan termasuk foto bukti kirim.",
+    title: "Packing SOP 4 Lapis & Wajib Foto Bukti",
+    desc: "Setelah pembayaran terverifikasi, status berubah ke Sedang Dikemas. Tim membungkus 4 lapis dan wajib mengunggah foto bukti packing sebelum pesanan dapat dikirim.",
+    note: "Biaya packing Rp2.000/pesanan termasuk foto bukti di Cek Pesanan.",
   },
   {
     id: 4,
     num: "05",
     title: "Antar COD atau Kirim via Shopee",
-    desc: "Pesanan dekat diantar COD sesuai kesepakatan di WhatsApp, sedangkan luar kota atau luar provinsi dikirim lewat ekspedisi Shopee.",
+    desc: "Pesanan dekat diantar COD sesuai alamat yang diisi saat checkout, sedangkan luar kota atau luar provinsi dikirim lewat ekspedisi Shopee.",
     note: "Status pengiriman dan nomor resi diperbarui di Cek Pesanan.",
   },
 ];
@@ -192,9 +192,14 @@ function StageMock({ beatId, reduceMotion }) {
         </motion.div>
 
         <motion.div {...reveal(0.2)}>
-          <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
-            Nama &amp; Nomor WA
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
+              Stok Real-Time
+            </p>
+            <span className="rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--tint-forest-ink)] tabular-nums">
+              Tersedia langsung
+            </span>
+          </div>
           <div className="mt-2 space-y-2.5 rounded-xl border border-subtle bg-canvas p-3.5">
             <div className="h-2.5 overflow-hidden rounded-full bg-[var(--track-neutral)]">
               <motion.div
@@ -219,7 +224,7 @@ function StageMock({ beatId, reduceMotion }) {
           {...reveal(0.26)}
           className="rounded-full bg-ink px-5 py-3 text-center text-xs font-bold text-canvas sm:text-sm"
         >
-          Konfirmasi &amp; Lanjut ke WhatsApp
+          Lanjut ke Checkout Web
         </motion.div>
       </div>
     );
@@ -233,13 +238,13 @@ function StageMock({ beatId, reduceMotion }) {
           className="flex items-center justify-between gap-3 border-b border-subtle pb-3.5"
         >
           <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-chili text-sm font-bold text-white">
-              A
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-forest text-xs font-bold text-white">
+              OK
             </span>
             <div>
-              <p className="text-sm font-bold text-ink">Admin CimoFood</p>
+              <p className="text-sm font-bold text-ink">Checkout CimoFood</p>
               <p className="text-xs text-muted">
-                Konfirmasi stok, titik COD, &amp; ongkir Shopee
+                Data alamat tersimpan &amp; stok langsung dikunci
               </p>
             </div>
           </div>
@@ -251,41 +256,22 @@ function StageMock({ beatId, reduceMotion }) {
         <div className="flex flex-col gap-3">
           <motion.div
             {...reveal(0.12)}
-            className="max-w-[88%] self-end rounded-2xl rounded-br-sm bg-[var(--tint-chili-soft)] px-4 py-3 text-xs font-medium text-ink sm:text-sm"
+            className="rounded-xl border border-subtle bg-canvas p-4 space-y-2.5 text-xs sm:text-sm"
           >
-            Halo Admin CimoFood, apakah produk ini masih ada?
-          </motion.div>
-
-          <motion.div
-            {...reveal(0.22)}
-            className="max-w-[88%] self-start rounded-2xl rounded-bl-sm bg-sand px-4 py-3 text-xs font-medium text-ink sm:text-sm"
-          >
-            <span className="inline-flex items-center gap-2">
-              <motion.span
-                initial={reduceMotion ? false : { scale: 0.5, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ ...SPRING.pop, delay: 0.3 }}
-                className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-forest text-white"
-              >
-                <CheckMarkIcon className="h-3 w-3" />
-              </motion.span>
-              <span>Stok aman, sudah dicek langsung ke rumah produksi.</span>
-            </span>
-          </motion.div>
-
-          <motion.div
-            {...reveal(0.32)}
-            className="max-w-[88%] self-start space-y-2.5 rounded-2xl rounded-bl-sm bg-sand px-4 py-3.5 text-xs sm:text-sm"
-          >
-            <p className="font-semibold text-ink">
-              Rincian total &amp; pengiriman
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold text-ink">
+                Kode Pesanan Otomatis
+              </span>
+              <span className="font-mono text-xs font-bold text-forest tabular-nums">
+                CF-2612-XXXX
+              </span>
+            </div>
             <div className="h-2 w-56 max-w-full overflow-hidden rounded-full bg-[var(--track-neutral)]">
               <motion.div
                 className="h-full w-full origin-left rounded-full bg-control"
                 initial={reduceMotion ? false : { scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={{ duration: 0.38, delay: 0.38, ease: [0.23, 1, 0.32, 1] }}
+                transition={{ duration: 0.38, delay: 0.22, ease: [0.23, 1, 0.32, 1] }}
               />
             </div>
             <div className="h-2 w-36 max-w-full overflow-hidden rounded-full bg-[var(--track-neutral)]">
@@ -293,12 +279,24 @@ function StageMock({ beatId, reduceMotion }) {
                 className="h-full w-full origin-left rounded-full bg-control"
                 initial={reduceMotion ? false : { scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={{ duration: 0.34, delay: 0.44, ease: [0.23, 1, 0.32, 1] }}
+                transition={{ duration: 0.34, delay: 0.28, ease: [0.23, 1, 0.32, 1] }}
               />
             </div>
-            <span className="inline-flex rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3 py-1 text-xs font-bold text-[var(--tint-forest-ink)]">
-              Siap COD atau kirim Shopee
-            </span>
+          </motion.div>
+
+          <motion.div
+            {...reveal(0.24)}
+            className="flex items-center gap-2.5 rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-4 py-3 text-xs font-semibold text-[var(--tint-forest-ink)] sm:text-sm"
+          >
+            <motion.span
+              initial={reduceMotion ? false : { scale: 0.5, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ ...SPRING.pop, delay: 0.3 }}
+              className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-forest text-white"
+            >
+              <CheckMarkIcon className="h-3 w-3" />
+            </motion.span>
+            <span>Stok berkurang otomatis, lanjut bayar QRIS atau COD.</span>
           </motion.div>
         </div>
       </div>
@@ -340,8 +338,8 @@ function StageMock({ beatId, reduceMotion }) {
               QRIS TOKO ANDREAS
             </p>
             <p className="text-xs leading-relaxed text-muted sm:text-sm">
-              Scan setelah admin konfirmasi stok di WA. Pembeli area Purwokerto
-              juga bisa memilih bayar tunai saat COD.
+              Scan langsung setelah checkout dan unggah bukti bayar di website.
+              Pembeli area Purwokerto juga bisa memilih bayar tunai saat COD.
             </p>
           </div>
         </motion.div>
@@ -351,7 +349,7 @@ function StageMock({ beatId, reduceMotion }) {
           className="space-y-3 rounded-xl border border-dashed border-control bg-canvas p-4 sm:p-5"
         >
           <p className="text-[11px] font-bold uppercase tracking-[0.06em] text-muted">
-            Konfirmasi WA atau Cek Pesanan
+            Unggah Bukti di Checkout atau Cek Pesanan
           </p>
 
           <div className="flex items-center gap-3.5">
@@ -540,7 +538,7 @@ function StageMock({ beatId, reduceMotion }) {
             COD Purwokerto &amp; Sekitarnya
           </p>
           <p className="mt-0.5 text-xs text-muted">
-            Diantar langsung sesuai titik kesepakatan WA
+            Diantar langsung sesuai alamat COD yang diisi saat checkout
           </p>
         </div>
 
@@ -714,11 +712,11 @@ export function OrderFlowStage() {
             id="alur-heading"
             className="font-display text-3xl font-bold tracking-[-0.02em] text-[var(--ink-on-forest)] text-balance sm:text-4xl"
           >
-            Alur Pemesanan Tanpa Risiko Stok Kosong
+            Alur Belanja Praktis Langsung di Website
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-[var(--ink-on-forest-muted)] sm:text-base">
-            Pembeli cukup tanya stok lewat WhatsApp dulu sebelum bayar. Area
-            dekat bisa COD, sementara luar kota diproses lewat Shopee.
+            Sisa stok tiap rasa tampil real-time di katalog. Pilih produk,
+            checkout langsung di web, lalu bayar via QRIS atau COD Purwokerto.
           </p>
         </div>
 

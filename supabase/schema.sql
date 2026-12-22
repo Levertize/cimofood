@@ -34,9 +34,47 @@ create table if not exists public.product_variants (
   sell_price integer not null check (sell_price >= 0),
   shopee_price integer,
   is_available boolean not null default true,
+  stock_qty integer not null default 20 check (stock_qty >= 0),
   stock_note text,
   created_at timestamptz not null default now()
 );
+
+-- Migrasi idempoten kolom stock_qty & sinkronisasi otomatis status is_available
+do $$
+begin
+  if not exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'product_variants'
+      and column_name = 'stock_qty'
+  ) then
+    alter table public.product_variants
+      add column stock_qty integer not null default 20 check (stock_qty >= 0);
+
+    update public.product_variants
+    set stock_qty = case when is_available then 20 else 0 end;
+  end if;
+end
+$$;
+
+create or replace function public.cimofood_sync_variant_availability()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.stock_qty < 0 then
+    raise exception 'Stok varian tidak boleh kurang dari 0.';
+  end if;
+  new.is_available := (new.stock_qty > 0);
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_product_variants_sync_availability on public.product_variants;
+create trigger trg_product_variants_sync_availability
+  before insert or update of stock_qty on public.product_variants
+  for each row execute function public.cimofood_sync_variant_availability();
 
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),
@@ -71,6 +109,8 @@ create table if not exists public.orders (
   payment_reference text,
   payment_fee integer not null default 0,
   paid_at timestamptz,
+  payment_expires_at timestamptz,
+  cancel_reason text,
   tracking_number text,
   packing_proof_url text,
   referral_code text,
@@ -88,6 +128,8 @@ alter table public.orders add column if not exists payment_method text;
 alter table public.orders add column if not exists payment_reference text;
 alter table public.orders add column if not exists payment_fee integer not null default 0;
 alter table public.orders add column if not exists paid_at timestamptz;
+alter table public.orders add column if not exists payment_expires_at timestamptz;
+alter table public.orders add column if not exists cancel_reason text;
 
 create table if not exists public.order_items (
   id uuid primary key default gen_random_uuid(),
@@ -128,6 +170,7 @@ create table if not exists public.site_settings (
 create index if not exists idx_orders_code_wa on public.orders (order_code, customer_whatsapp);
 create index if not exists idx_orders_payment_order_id on public.orders (payment_order_id);
 create index if not exists idx_orders_status on public.orders (status);
+create index if not exists idx_orders_payment_expires_at on public.orders (payment_expires_at) where status in ('menunggu_pembayaran', 'menunggu_konfirmasi');
 create index if not exists idx_payment_events_order_id on public.payment_events (order_id);
 create index if not exists idx_payment_events_gateway_id on public.payment_events (gateway_order_id);
 
@@ -243,32 +286,32 @@ with inserted_products as (
   on conflict (slug) do nothing
   returning id, slug
 )
-insert into public.product_variants (product_id, size_label, weight_grams, base_price, sell_price, shopee_price, is_available, stock_note)
-select p.id, v.size_label, v.weight_grams, v.base_price, v.sell_price, v.shopee_price, v.is_available, v.stock_note
+insert into public.product_variants (product_id, size_label, weight_grams, base_price, sell_price, shopee_price, is_available, stock_qty, stock_note)
+select p.id, v.size_label, v.weight_grams, v.base_price, v.sell_price, v.shopee_price, v.is_available, v.stock_qty, v.stock_note
 from inserted_products p
 join (
   values
-    ('pedas', '200 g', 200, 10000, 12500, null::integer, true, null::text),
-    ('pedas', '250 g', 250, 15000, 18000, null::integer, true, null::text),
-    ('pedas', '500 g', 500, 20000, 24000, null::integer, true, null::text),
-    ('pedas', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, null::text),
-    ('balado', '200 g', 200, 10000, 12500, null::integer, true, null::text),
-    ('balado', '250 g', 250, 15000, 18000, null::integer, true, null::text),
-    ('balado', '500 g', 500, 20000, 24000, null::integer, true, null::text),
-    ('balado', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, null::text),
-    ('original', '200 g', 200, 10000, 12500, null::integer, true, null::text),
-    ('original', '250 g', 250, 15000, 18000, null::integer, true, null::text),
-    ('original', '500 g', 500, 20000, 24000, null::integer, true, null::text),
-    ('original', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, null::text),
-    ('barbecue', '200 g', 200, 10000, 12500, null::integer, true, null::text),
-    ('barbecue', '250 g', 250, 15000, 18000, null::integer, true, null::text),
-    ('barbecue', '500 g', 500, 20000, 24000, null::integer, true, null::text),
-    ('barbecue', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, null::text),
-    ('balado-asin', '200 g', 200, 10000, 12500, null::integer, true, null::text),
-    ('balado-asin', '250 g', 250, 15000, 18000, null::integer, true, null::text),
-    ('balado-asin', '500 g', 500, 20000, 24000, null::integer, true, null::text),
-    ('balado-asin', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, null::text),
-    ('varian-6-pending', '250 g', 250, 15000, 18000, null::integer, false, 'Menunggu konfirmasi mitra'),
-    ('hampers-lebaran', 'Bundling 3 Rasa', 750, 60000, 78000, null::integer, true, null::text)
-) as v(slug, size_label, weight_grams, base_price, sell_price, shopee_price, is_available, stock_note)
+    ('pedas', '200 g', 200, 10000, 12500, null::integer, true, 20, null::text),
+    ('pedas', '250 g', 250, 15000, 18000, null::integer, true, 20, null::text),
+    ('pedas', '500 g', 500, 20000, 24000, null::integer, true, 20, null::text),
+    ('pedas', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, 20, null::text),
+    ('balado', '200 g', 200, 10000, 12500, null::integer, true, 20, null::text),
+    ('balado', '250 g', 250, 15000, 18000, null::integer, true, 20, null::text),
+    ('balado', '500 g', 500, 20000, 24000, null::integer, true, 20, null::text),
+    ('balado', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, 20, null::text),
+    ('original', '200 g', 200, 10000, 12500, null::integer, true, 20, null::text),
+    ('original', '250 g', 250, 15000, 18000, null::integer, true, 20, null::text),
+    ('original', '500 g', 500, 20000, 24000, null::integer, true, 20, null::text),
+    ('original', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, 20, null::text),
+    ('barbecue', '200 g', 200, 10000, 12500, null::integer, true, 20, null::text),
+    ('barbecue', '250 g', 250, 15000, 18000, null::integer, true, 20, null::text),
+    ('barbecue', '500 g', 500, 20000, 24000, null::integer, true, 20, null::text),
+    ('barbecue', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, 20, null::text),
+    ('balado-asin', '200 g', 200, 10000, 12500, null::integer, true, 20, null::text),
+    ('balado-asin', '250 g', 250, 15000, 18000, null::integer, true, 20, null::text),
+    ('balado-asin', '500 g', 500, 20000, 24000, null::integer, true, 20, null::text),
+    ('balado-asin', 'Bal 2 kg', 2000, 45000, 49500, null::integer, true, 20, null::text),
+    ('varian-6-pending', '250 g', 250, 15000, 18000, null::integer, false, 0, 'Menunggu konfirmasi mitra'),
+    ('hampers-lebaran', 'Bundling 3 Rasa', 750, 60000, 78000, null::integer, true, 20, null::text)
+) as v(slug, size_label, weight_grams, base_price, sell_price, shopee_price, is_available, stock_qty, stock_note)
 on p.slug = v.slug;

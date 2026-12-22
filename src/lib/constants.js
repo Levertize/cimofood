@@ -1,91 +1,195 @@
 export const DEFAULT_QRIS_IMAGE_URL = "/images/qris-toko-andreas.jpg";
+export const DEFAULT_PRODUCT_IMAGE_URL = "/placeholders/product-placeholder.svg";
+export const LOW_STOCK_THRESHOLD = 5;
+export const PAYMENT_DEADLINE_HOURS = 24;
+
+export const PAYMENT_METHODS = [
+  {
+    id: "qris",
+    label: "QRIS TOKO ANDREAS (Bayar di Awal)",
+    shortLabel: "QRIS TOKO ANDREAS",
+    badge: "Batas Bayar 24 Jam",
+    description:
+      "Scan QRIS resmi lalu unggah bukti bayar di website dalam 24 jam. Setelah diverifikasi admin, pesanan langsung dikemas 4 lapis.",
+  },
+  {
+    id: "cod_tunai",
+    label: "Bayar Tunai di Tempat (COD)",
+    shortLabel: "COD Tunai",
+    badge: "Khusus Purwokerto",
+    description:
+      "Bayar tunai langsung ke kurir saat paket tiba di titik COD. Pesanan tidak perlu bukti QRIS dan langsung masuk tahap pengemasan 4 lapis.",
+  },
+];
+
+export const PRODUCT_CATEGORIES = [
+  { id: "varian", label: "Varian Rasa" },
+  { id: "hampers", label: "Paket Hampers" },
+];
+
+export const DEFAULT_VARIANT_PRESETS = {
+  varian: [
+    {
+      size_label: "200 g",
+      weight_grams: 200,
+      base_price: 10000,
+      sell_price: 12500,
+      shopee_price: "",
+      stock_qty: 20,
+    },
+    {
+      size_label: "250 g",
+      weight_grams: 250,
+      base_price: 15000,
+      sell_price: 18000,
+      shopee_price: "",
+      stock_qty: 20,
+    },
+    {
+      size_label: "500 g",
+      weight_grams: 500,
+      base_price: 20000,
+      sell_price: 24000,
+      shopee_price: "",
+      stock_qty: 20,
+    },
+    {
+      size_label: "Bal 2 kg",
+      weight_grams: 2000,
+      base_price: 45000,
+      sell_price: 49500,
+      shopee_price: "",
+      stock_qty: 20,
+    },
+  ],
+  hampers: [
+    {
+      size_label: "Bundling 3 Rasa",
+      weight_grams: 750,
+      base_price: 60000,
+      sell_price: 78000,
+      shopee_price: "",
+      stock_qty: 20,
+    },
+  ],
+};
 
 export const COURIERS = [
   {
     id: "COD Area Dekat",
     label: "COD Area Dekat (Purwokerto & Sekitarnya)",
     badge: "Bayar di Tempat / QRIS",
-    eta: "Sesuai kesepakatan di WA",
+    eta: "Sesuai alamat & jadwal antar",
     description:
-      "Diantar langsung untuk area Purwokerto dan sekitarnya. Bisa bayar tunai saat barang diterima atau scan QRIS TOKO ANDREAS.",
+      "Diantar langsung untuk area Purwokerto dan sekitarnya. Pembayaran bisa tunai saat barang diterima atau scan QRIS TOKO ANDREAS langsung di website.",
   },
   {
     id: "Luar Kota via Shopee",
     label: "Luar Kota / Luar Provinsi (via Shopee)",
-    badge: "Bayar Dulu",
+    badge: "Bayar via QRIS Web",
     eta: "Mengikuti ekspedisi Shopee",
     description:
-      "Pembeli bayar dulu ke CimoFood lewat QRIS TOKO ANDREAS atau transfer sesuai info WA, lalu tim membelikan dan mengirimkan pesanan lewat Shopee.",
+      "Scan QRIS TOKO ANDREAS lalu unggah bukti bayar langsung di website. Setelah terverifikasi, tim mengemas 4 lapis dan mengirimkan pesanan lewat Shopee.",
   },
 ];
 
 export const ORDER_STATUS_META = {
-  menunggu_konfirmasi: {
-    label: "Pending (Menunggu Konfirmasi WA)",
-    shortLabel: "Pending",
-    tone: "amber",
-  },
   menunggu_pembayaran: {
-    label: "Diproses / Dikirim (Menunggu Pelunasan)",
-    shortLabel: "Diproses / Dikirim",
+    label: "Belum Bayar (Batas 24 Jam)",
+    shortLabel: "Belum Bayar",
     tone: "amber",
+    buyerTitle: "Menunggu Pembayaran QRIS",
+    buyerNotice:
+      "Segera scan QRIS TOKO ANDREAS dan unggah bukti bayar sebelum batas waktu 24 jam berakhir agar pesanan tidak otomatis dibatalkan.",
+  },
+  menunggu_konfirmasi: {
+    label: "Belum Bayar (Batas 24 Jam)",
+    shortLabel: "Belum Bayar",
+    tone: "amber",
+    buyerTitle: "Menunggu Pembayaran QRIS",
+    buyerNotice:
+      "Segera scan QRIS TOKO ANDREAS dan unggah bukti bayar sebelum batas waktu berakhir agar pesanan tidak otomatis dibatalkan.",
   },
   verifikasi_bayar: {
-    label: "Diproses / Dikirim (Cek Bukti Bayar)",
-    shortLabel: "Diproses / Dikirim",
-    tone: "amber",
+    label: "Menunggu Verifikasi Pembayaran",
+    shortLabel: "Verifikasi Bayar",
+    tone: "ink",
+    buyerTitle: "Bukti Bayar Sedang Dicek Admin",
+    buyerNotice:
+      "Terima kasih, bukti pembayaran QRIS kamu sudah masuk. Admin sedang memverifikasi sebelum memulai pengemasan 4 lapis.",
   },
   dibayar: {
-    label: "Diproses / Dikirim",
-    shortLabel: "Diproses / Dikirim",
-    tone: "green",
+    label: "Sedang Dikemas (SOP 4 Lapis)",
+    shortLabel: "Sedang Dikemas",
+    tone: "forest-soft",
+    buyerTitle: "Pesanan Sedang Dikemas 4 Lapis",
+    buyerNotice:
+      "Pembayaran sudah terverifikasi. Tim CimoFood sedang mengemas pesanan dengan SOP 4 lapis dan menyiapkan foto bukti packing.",
   },
   dikemas: {
-    label: "Diproses / Dikirim (SOP 4 Lapis)",
-    shortLabel: "Diproses / Dikirim",
-    tone: "green",
+    label: "Sedang Dikemas (SOP 4 Lapis)",
+    shortLabel: "Sedang Dikemas",
+    tone: "forest-soft",
+    buyerTitle: "Pesanan Sedang Dikemas 4 Lapis",
+    buyerNotice:
+      "Pesanan kamu sedang diproses dan dikemas 4 lapis. Foto bukti packing akan diunggah admin tepat sebelum diserahkan ke kurir.",
   },
   dikirim: {
-    label: "Diproses / Dikirim (COD / Shopee)",
-    shortLabel: "Diproses / Dikirim",
+    label: "Sedang Dikirim",
+    shortLabel: "Dikirim",
     tone: "green",
+    buyerTitle: "Pesanan Sedang Dalam Pengiriman",
+    buyerNotice:
+      "Paket sudah dikemas 4 lapis dengan foto bukti packing dan sedang diantar ke alamatmu. Klik Pesanan Diterima saat paket tiba utuh.",
   },
   selesai: {
-    label: "Selesai",
+    label: "Pesanan Selesai",
     shortLabel: "Selesai",
     tone: "green",
+    buyerTitle: "Pesanan Telah Selesai",
+    buyerNotice:
+      "Pesanan sudah diterima dengan baik. Terima kasih telah berbelanja langsung dari rumah produksi Cimoring.",
   },
   dibatalkan: {
-    label: "Dibatalkan",
+    label: "Pesanan Dibatalkan",
     shortLabel: "Dibatalkan",
     tone: "red",
+    buyerTitle: "Pesanan Dibatalkan",
+    buyerNotice:
+      "Pesanan ini dibatalkan dan stok produk telah dikembalikan secara otomatis.",
   },
 };
 
 export const ORDER_FLOW_STEPS = [
-  "menunggu_konfirmasi",
+  "menunggu_pembayaran",
+  "verifikasi_bayar",
+  "dikemas",
   "dikirim",
   "selesai",
 ];
 
 export const ADMIN_ORDER_STATUS_OPTIONS = [
-  "menunggu_konfirmasi",
+  "menunggu_pembayaran",
+  "verifikasi_bayar",
+  "dikemas",
   "dikirim",
   "selesai",
   "dibatalkan",
 ];
 
-// Maps database statuses (including legacy intermediate rows) to the 3 active visual steps.
+export function isUnpaidOrderStatus(status) {
+  return status === "menunggu_pembayaran" || status === "menunggu_konfirmasi";
+}
+
+// Maps all order statuses (including legacy rows) to the 5 Shopee-style progress stages.
 export function getOrderFlowStepIndex(status) {
-  if (status === "menunggu_konfirmasi") return 0;
-  if (
-    ["menunggu_pembayaran", "verifikasi_bayar", "dibayar", "dikemas", "dikirim"].includes(
-      status
-    )
-  ) {
-    return 1;
+  if (status === "menunggu_pembayaran" || status === "menunggu_konfirmasi") {
+    return 0;
   }
-  if (status === "selesai") return 2;
+  if (status === "verifikasi_bayar") return 1;
+  if (status === "dibayar" || status === "dikemas") return 2;
+  if (status === "dikirim") return 3;
+  if (status === "selesai") return 4;
   return -1;
 }
 
@@ -120,7 +224,7 @@ export const INITIAL_SITE_SETTINGS = {
   id: 1,
   admin_whatsapp: "",
   bank_info:
-    "QRIS Resmi TOKO ANDREAS (NMID: ID1026492784321)\nScan QRIS di bawah atau konfirmasi pembayaran langsung lewat WhatsApp Admin.",
+    "QRIS Resmi TOKO ANDREAS (NMID: ID1026492784321)\nScan QRIS di bawah lalu unggah bukti bayar langsung di website.",
   qris_image_url: DEFAULT_QRIS_IMAGE_URL,
   packing_fee: 2000,
   pirt_number: "Terdaftar Dinas Kesehatan",
@@ -138,10 +242,10 @@ export const INITIAL_PRODUCTS = [
     is_active: true,
     sort_order: 1,
     variants: [
-      { id: "var-pedas-200", product_id: "prod-pedas", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-pedas-250", product_id: "prod-pedas", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-pedas-500", product_id: "prod-pedas", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-pedas-2000", product_id: "prod-pedas", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_note: "" },
+      { id: "var-pedas-200", product_id: "prod-pedas", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-pedas-250", product_id: "prod-pedas", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-pedas-500", product_id: "prod-pedas", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-pedas-2000", product_id: "prod-pedas", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
     ],
   },
   {
@@ -154,10 +258,10 @@ export const INITIAL_PRODUCTS = [
     is_active: true,
     sort_order: 2,
     variants: [
-      { id: "var-balado-200", product_id: "prod-balado", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-balado-250", product_id: "prod-balado", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-balado-500", product_id: "prod-balado", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-balado-2000", product_id: "prod-balado", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_note: "" },
+      { id: "var-balado-200", product_id: "prod-balado", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-balado-250", product_id: "prod-balado", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-balado-500", product_id: "prod-balado", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-balado-2000", product_id: "prod-balado", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
     ],
   },
   {
@@ -170,10 +274,10 @@ export const INITIAL_PRODUCTS = [
     is_active: true,
     sort_order: 3,
     variants: [
-      { id: "var-orig-200", product_id: "prod-original", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-orig-250", product_id: "prod-original", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-orig-500", product_id: "prod-original", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-orig-2000", product_id: "prod-original", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_note: "" },
+      { id: "var-orig-200", product_id: "prod-original", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-orig-250", product_id: "prod-original", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-orig-500", product_id: "prod-original", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-orig-2000", product_id: "prod-original", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
     ],
   },
   {
@@ -186,10 +290,10 @@ export const INITIAL_PRODUCTS = [
     is_active: true,
     sort_order: 4,
     variants: [
-      { id: "var-bbq-200", product_id: "prod-barbecue", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-bbq-250", product_id: "prod-barbecue", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-bbq-500", product_id: "prod-barbecue", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-bbq-2000", product_id: "prod-barbecue", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_note: "" },
+      { id: "var-bbq-200", product_id: "prod-barbecue", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-bbq-250", product_id: "prod-barbecue", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-bbq-500", product_id: "prod-barbecue", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-bbq-2000", product_id: "prod-barbecue", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
     ],
   },
   {
@@ -202,10 +306,10 @@ export const INITIAL_PRODUCTS = [
     is_active: true,
     sort_order: 5,
     variants: [
-      { id: "var-ba-200", product_id: "prod-balado-asin", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-ba-250", product_id: "prod-balado-asin", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-ba-500", product_id: "prod-balado-asin", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_note: "" },
-      { id: "var-ba-2000", product_id: "prod-balado-asin", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_note: "" },
+      { id: "var-ba-200", product_id: "prod-balado-asin", size_label: "200 g", weight_grams: 200, base_price: 10000, sell_price: 12500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-ba-250", product_id: "prod-balado-asin", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-ba-500", product_id: "prod-balado-asin", size_label: "500 g", weight_grams: 500, base_price: 20000, sell_price: 24000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
+      { id: "var-ba-2000", product_id: "prod-balado-asin", size_label: "Bal 2 kg", weight_grams: 2000, base_price: 45000, sell_price: 49500, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
     ],
   },
   {
@@ -213,12 +317,12 @@ export const INITIAL_PRODUCTS = [
     slug: "varian-6-pending",
     name: "[Varian ke-6: Konfirmasi Mitra]",
     category: "varian",
-    description: "Slot varian ke-6 menunggu konfirmasi nama rasa dan harga dasar resmi dari UMKM Cimoring.",
+    description: "Slot varian rasa ke-6 menunggu konfirmasi nama rasa dan harga dasar resmi dari UMKM Cimoring.",
     image_url: "/placeholders/product-placeholder.svg",
     is_active: false,
     sort_order: 6,
     variants: [
-      { id: "var-6-250", product_id: "prod-varian-6", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: false, stock_note: "Menunggu konfirmasi mitra" },
+      { id: "var-6-250", product_id: "prod-varian-6", size_label: "250 g", weight_grams: 250, base_price: 15000, sell_price: 18000, shopee_price: null, is_available: false, stock_qty: 0, stock_note: "Menunggu konfirmasi mitra" },
     ],
   },
   {
@@ -231,7 +335,7 @@ export const INITIAL_PRODUCTS = [
     is_active: true,
     sort_order: 7,
     variants: [
-      { id: "var-hampers-3", product_id: "prod-hampers", size_label: "Bundling 3 Rasa", weight_grams: 750, base_price: 60000, sell_price: 78000, shopee_price: null, is_available: true, stock_note: "" },
+      { id: "var-hampers-3", product_id: "prod-hampers", size_label: "Bundling 3 Rasa", weight_grams: 750, base_price: 60000, sell_price: 78000, shopee_price: null, is_available: true, stock_qty: 20, stock_note: "" },
     ],
   },
 ];

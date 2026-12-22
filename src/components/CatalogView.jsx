@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { LOW_STOCK_THRESHOLD } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
 import {
   SPRING,
@@ -20,7 +21,14 @@ import {
 } from "./motion/CatalogArt";
 import { FlavorMini, flavorLabel, getFlavorPalette } from "./FlavorArt";
 import { useCart } from "./CartProvider";
-import { WhatsAppOrderModal } from "./WhatsAppOrderModal";
+
+function getVariantStock(v) {
+  if (!v) return 0;
+  if (v.stock_qty !== undefined && v.stock_qty !== null) {
+    return Math.max(0, Math.round(Number(v.stock_qty)));
+  }
+  return v.is_available ? 20 : 0;
+}
 
 function getCatalogCardLayout(idx, total) {
   if (total === 1) {
@@ -103,6 +111,7 @@ function getSizeSummaryRange(products) {
 }
 
 export function CatalogView({ products, packingFee }) {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const initialCategory = searchParams.get("kategori") || "semua";
 
@@ -116,7 +125,8 @@ export function CatalogView({ products, packingFee }) {
     const map = {};
     for (const p of products) {
       const firstAvail =
-        (p.variants || []).find((v) => v.is_available) || p.variants?.[0];
+        (p.variants || []).find((v) => getVariantStock(v) > 0) ||
+        p.variants?.[0];
       if (firstAvail) map[p.id] = firstAvail.id;
     }
     return map;
@@ -131,7 +141,6 @@ export function CatalogView({ products, packingFee }) {
   });
 
   const addedTimerRef = useRef(0);
-  const [quickBuyItems, setQuickBuyItems] = useState(null);
   const [justAddedKey, setJustAddedKey] = useState("");
 
   useEffect(() => {
@@ -163,10 +172,10 @@ export function CatalogView({ products, packingFee }) {
     return products.filter((p) => {
       if (category !== "semua" && p.category !== category) return false;
       if (!q) return true;
-      const matchName = p.name.toLowerCase().includes(q);
-      const matchDesc = p.description.toLowerCase().includes(q);
+      const matchName = String(p.name || "").toLowerCase().includes(q);
+      const matchDesc = String(p.description || "").toLowerCase().includes(q);
       const matchSize = (p.variants || []).some((v) =>
-        v.size_label.toLowerCase().includes(q)
+        String(v.size_label || "").toLowerCase().includes(q)
       );
       return matchName || matchDesc || matchSize;
     });
@@ -174,9 +183,21 @@ export function CatalogView({ products, packingFee }) {
 
   const hasActiveFilter = category !== "semua" || query.trim().length > 0;
 
+  function handleBuyNow(product, variant) {
+    if (getVariantStock(variant) <= 0) return;
+    const added = addItem(product, variant, 1, {
+      silent: true,
+      allowExistingForBuyNow: true,
+    });
+    if (added) {
+      router.push("/checkout");
+    }
+  }
+
   function handleAddToCart(product, variant) {
-    if (!variant?.is_available) return;
-    addItem(product, variant, 1);
+    if (getVariantStock(variant) <= 0) return;
+    const added = addItem(product, variant, 1);
+    if (!added) return;
     const key = `${product.id}-${variant.id}`;
     setJustAddedKey(key);
     if (addedTimerRef.current) window.clearTimeout(addedTimerRef.current);
@@ -216,8 +237,9 @@ export function CatalogView({ products, packingFee }) {
               Katalog Cimoring &amp; Hampers
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
-              Pilih varian rasa dan ukuran kemasan, cek stok langsung lewat
-              WhatsApp, atau gabung beberapa rasa di keranjang belanja.
+              Pilih varian rasa dan ukuran kemasan sesuai sisa stok yang
+              tersedia, lalu langsung checkout di website atau kumpulkan
+              beberapa rasa di keranjang.
             </p>
 
             <dl className="mt-6 grid max-w-lg grid-cols-3 gap-4 border-t border-subtle pt-4">
@@ -431,9 +453,10 @@ export function CatalogView({ products, packingFee }) {
               const selectedVar =
                 variants.find((v) => v.id === selectedSizes[product.id]) ||
                 variants[0];
-              const availableCount = variants.filter(
-                (v) => v.is_available
-              ).length;
+              const selectedStock = getVariantStock(selectedVar);
+              const isSelectedAvailable = selectedStock > 0;
+              const isSelectedLow =
+                isSelectedAvailable && selectedStock <= LOW_STOCK_THRESHOLD;
               const isJustAdded =
                 justAddedKey === `${product.id}-${selectedVar?.id || ""}`;
               const isHampers = product.category === "hampers";
@@ -485,13 +508,19 @@ export function CatalogView({ products, packingFee }) {
 
                     {selectedVar && (
                       <span
-                        className={`absolute right-3 top-3 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                          selectedVar.is_available
-                            ? "bg-forest text-white"
-                            : "border border-control bg-surface/95 text-muted"
+                        className={`absolute right-3 top-3 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+                          !isSelectedAvailable
+                            ? "border border-control bg-surface/95 text-muted"
+                            : isSelectedLow
+                            ? "bg-amber-bg text-white"
+                            : "bg-forest text-white"
                         }`}
                       >
-                        {selectedVar.is_available ? "Tersedia" : "Stok Habis"}
+                        {!isSelectedAvailable
+                          ? "Stok Habis"
+                          : isSelectedLow
+                          ? `Sisa ${selectedStock}`
+                          : `Stok ${selectedStock}`}
                       </span>
                     )}
                   </div>
@@ -510,21 +539,29 @@ export function CatalogView({ products, packingFee }) {
                         {product.name}
                       </h2>
 
-                      <p className="mt-2 text-sm leading-relaxed text-muted">
-                        {product.description}
-                      </p>
+                      {product.description && (
+                        <p className="mt-2 text-sm leading-relaxed text-muted">
+                          {product.description}
+                        </p>
+                      )}
 
                       <div className="mt-5">
                         <div className="flex items-baseline justify-between gap-2">
                           <p className="text-xs font-semibold text-ink">
                             Ukuran Kemasan
                           </p>
-                          <p className="text-[11px] text-muted tabular-nums">
-                            {variants.length > 1
-                              ? `${availableCount} dari ${variants.length} tersedia`
-                              : selectedVar?.weight_grams
-                              ? `Berat ${selectedVar.weight_grams} g`
-                              : ""}
+                          <p
+                            className={`text-[11px] font-semibold tabular-nums ${
+                              !isSelectedAvailable
+                                ? "text-chili-hover"
+                                : isSelectedLow
+                                ? "text-amber-ink"
+                                : "text-forest"
+                            }`}
+                          >
+                            {!isSelectedAvailable
+                              ? "Stok habis"
+                              : `Sisa stok: ${selectedStock}`}
                           </p>
                         </div>
 
@@ -534,7 +571,7 @@ export function CatalogView({ products, packingFee }) {
                           <div className="mt-2 flex flex-wrap gap-1.5">
                             {variants.map((v) => {
                               const isSelected = v.id === selectedVar?.id;
-                              const isUnavailable = !v.is_available;
+                              const isUnavailable = getVariantStock(v) <= 0;
                               return (
                                 <motion.button
                                   key={v.id}
@@ -596,42 +633,25 @@ export function CatalogView({ products, packingFee }) {
                         <div className="flex flex-wrap gap-2">
                           <motion.button
                             type="button"
-                            disabled={!selectedVar.is_available}
-                            onClick={() =>
-                              setQuickBuyItems([
-                                {
-                                  variantId: selectedVar.id,
-                                  productId: product.id,
-                                  productName: product.name,
-                                  imageUrl:
-                                    product.image_url ||
-                                    "/placeholders/product-placeholder.svg",
-                                  sizeLabel: selectedVar.size_label,
-                                  weightGrams: selectedVar.weight_grams,
-                                  sellPrice: selectedVar.sell_price,
-                                  quantity: 1,
-                                },
-                              ])
-                            }
+                            disabled={!isSelectedAvailable}
+                            onClick={() => handleBuyNow(product, selectedVar)}
                             {...getPressProps(
                               reduceMotion,
-                              !selectedVar.is_available
+                              !isSelectedAvailable
                             )}
                             className="min-h-11 flex-1 rounded-full bg-chili px-4 py-2 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:bg-sand disabled:text-muted"
                           >
-                            {selectedVar.is_available
-                              ? "Beli Produk"
-                              : "Stok Habis"}
+                            {isSelectedAvailable ? "Beli Produk" : "Stok Habis"}
                           </motion.button>
                           <motion.button
                             type="button"
-                            disabled={!selectedVar.is_available}
+                            disabled={!isSelectedAvailable}
                             onClick={() =>
                               handleAddToCart(product, selectedVar)
                             }
                             {...getPressProps(
                               reduceMotion,
-                              !selectedVar.is_available
+                              !isSelectedAvailable
                             )}
                             className={`min-h-11 inline-flex items-center justify-center rounded-full border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50 ${
                               isJustAdded
@@ -722,10 +742,7 @@ export function CatalogView({ products, packingFee }) {
                   <p className="font-display text-lg font-bold text-ink tabular-nums sm:text-xl">
                     {totalCount} item siap dipesan
                   </p>
-                  <span
-                    aria-hidden="true"
-                    className="text-sm text-muted"
-                  >
+                  <span aria-hidden="true" className="text-sm text-muted">
                     /
                   </span>
                   <div className="text-lg font-bold text-ink sm:text-xl">
@@ -763,7 +780,8 @@ export function CatalogView({ products, packingFee }) {
                 <p className="mt-1 text-sm leading-relaxed text-muted">
                   Kumpulkan pilihan rasa di keranjang terlebih dahulu supaya
                   biaya packing 4 lapis ({formatRupiah(packingFee)}) dihitung
-                  sekali lalu konfirmasi semuanya lewat WhatsApp.
+                  sekali, lalu selesaikan transaksi langsung di halaman
+                  checkout.
                 </p>
               </div>
               <Link
@@ -775,13 +793,6 @@ export function CatalogView({ products, packingFee }) {
             </div>
           )}
         </section>
-
-        <WhatsAppOrderModal
-          open={Boolean(quickBuyItems)}
-          onClose={() => setQuickBuyItems(null)}
-          initialItems={quickBuyItems || []}
-          packingFee={packingFee}
-        />
       </div>
     </div>
   );

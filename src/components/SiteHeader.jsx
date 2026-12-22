@@ -2,9 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
-import { ORDER_STATUS_META } from "@/lib/constants";
+import { toast } from "sonner";
+import { ORDER_STATUS_META, isUnpaidOrderStatus } from "@/lib/constants";
 import {
   EASE,
   SPRING,
@@ -12,9 +13,14 @@ import {
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 import {
+  clearOrderNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
   syncRecentOrderStatuses,
+  useOrderNotifications,
   useRecentOrders,
 } from "@/lib/recent-orders";
+import { OrderCountdown } from "./OrderCountdown";
 import { useCart } from "./CartProvider";
 import { ThemeToggle } from "./ThemeToggle";
 
@@ -26,17 +32,34 @@ const NAV_ITEMS = [
 
 export function SiteHeader() {
   const pathname = usePathname();
+  const router = useRouter();
   const { totalCount, cartPulse, setDrawerOpen } = useCart();
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
   const recentOrders = useRecentOrders();
+  const notifications = useOrderNotifications();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const syncedOnceRef = useRef(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const notifWrapRef = useRef(null);
+  const activeOrdersRef = useRef([]);
 
   const activeOrders = recentOrders.filter(
     (item) => !["selesai", "dibatalkan"].includes(item.status)
   );
-  const primaryActive = activeOrders[0] || null;
+  const unpaidOrders = activeOrders.filter(
+    (item) =>
+      isUnpaidOrderStatus(item.status) && item.paymentMethod !== "cod_tunai"
+  );
+
+  const primaryActive =
+    unpaidOrders[0] ||
+    activeOrders.find((item) => item.status === "dikirim") ||
+    activeOrders.find((item) => item.status === "dikemas") ||
+    activeOrders.find((item) => item.status === "verifikasi_bayar") ||
+    activeOrders[0] ||
+    null;
+
   const primaryMeta = primaryActive
     ? ORDER_STATUS_META[primaryActive.status] || {
         shortLabel: primaryActive.status,
@@ -44,11 +67,85 @@ export function SiteHeader() {
       }
     : null;
 
+  const unreadNotifCount = notifications.filter((n) => !n.read).length;
+  const badgeCount = unreadNotifCount + unpaidOrders.length;
+
   useEffect(() => {
-    if (syncedOnceRef.current || activeOrders.length === 0) return;
-    syncedOnceRef.current = true;
-    syncRecentOrderStatuses(activeOrders);
+    activeOrdersRef.current = activeOrders;
   }, [activeOrders]);
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    function handleOutsideClick(e) {
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    }
+    function handleKeyDown(e) {
+      if (e.key === "Escape") setNotifOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [notifOpen]);
+
+  // Periodically sync active buyer orders so status transitions trigger instant alerts.
+  useEffect(() => {
+    if (activeOrders.length === 0) return undefined;
+    let cancelled = false;
+
+    async function runSync() {
+      if (cancelled || document.visibilityState === "hidden") return;
+      const targets = activeOrdersRef.current;
+      if (targets.length === 0) return;
+      const { notifications: newNotifs } = await syncRecentOrderStatuses(
+        targets,
+        { notifyOnChange: true }
+      );
+      if (cancelled || !newNotifs.length) return;
+      for (const notif of newNotifs) {
+        toast.info(notif.title, {
+          description: notif.message,
+          action: {
+            label: "Lihat",
+            onClick: () =>
+              router.push(
+                `/cek-pesanan?code=${encodeURIComponent(
+                  notif.orderCode
+                )}&wa=${encodeURIComponent(notif.customerWhatsapp)}`
+              ),
+          },
+        });
+      }
+    }
+
+    const initialTimer = window.setTimeout(runSync, 900);
+    const interval = window.setInterval(runSync, 25000);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") runSync();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialTimer);
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [activeOrders.length, router]);
+
+  function getBannerCtaText(status) {
+    if (isUnpaidOrderStatus(status)) return "Bayar QRIS & Kirim Bukti";
+    if (status === "verifikasi_bayar") return "Lihat Status Verifikasi";
+    if (status === "dikemas" || status === "dibayar") {
+      return "Pantau Pengemasan";
+    }
+    if (status === "dikirim") return "Lihat Foto Packing & Terima";
+    return "Lihat Status & Detail";
+  }
 
   return (
     <header className="sticky top-0 z-40 border-b border-subtle bg-canvas/95 backdrop-blur-sm">
@@ -60,7 +157,10 @@ export function SiteHeader() {
           CimoFood
         </Link>
 
-        <nav aria-label="Navigasi utama" className="hidden md:flex items-center gap-2">
+        <nav
+          aria-label="Navigasi utama"
+          className="hidden md:flex items-center gap-2"
+        >
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
             return (
@@ -85,6 +185,152 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div ref={notifWrapRef} className="relative">
+            <motion.button
+              type="button"
+              onClick={() => setNotifOpen((prev) => !prev)}
+              aria-expanded={notifOpen}
+              aria-label={`Notifikasi pesanan${
+                badgeCount > 0 ? `, ${badgeCount} perlu perhatian` : ""
+              }`}
+              {...pressProps}
+              className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-control bg-surface text-ink hover:bg-sand transition-colors"
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+                <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+              </svg>
+              {badgeCount > 0 && (
+                <span className="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                  {badgeCount > 9 ? "9+" : badgeCount}
+                </span>
+              )}
+            </motion.button>
+
+            <AnimatePresence>
+              {notifOpen && (
+                <motion.div
+                  initial={
+                    reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }
+                  }
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={
+                    reduceMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }
+                  }
+                  transition={{ duration: reduceMotion ? 0 : 0.16, ease: EASE.out }}
+                  role="region"
+                  aria-label="Daftar notifikasi pesanan"
+                  className="fixed left-3 right-3 top-[68px] z-50 rounded-2xl border border-control bg-surface p-4 shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-subtle pb-2.5">
+                    <p className="text-sm font-bold text-ink">
+                      Notifikasi Pesanan
+                    </p>
+                    <div className="flex items-center gap-2">
+                      {unreadNotifCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllNotificationsRead}
+                          className="text-[11px] font-semibold text-forest hover:underline"
+                        >
+                          Tandai dibaca
+                        </button>
+                      )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearOrderNotifications}
+                          className="text-[11px] font-medium text-muted hover:text-chili-hover"
+                        >
+                          Bersihkan
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-0.5">
+                    {unpaidOrders.map((item) => (
+                      <Link
+                        key={`unpaid-${item.orderCode}`}
+                        href={`/cek-pesanan?code=${encodeURIComponent(
+                          item.orderCode
+                        )}&wa=${encodeURIComponent(item.customerWhatsapp)}`}
+                        onClick={() => setNotifOpen(false)}
+                        className="block rounded-xl border border-amber-bg/50 bg-sand p-3 hover:border-ink transition-colors"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-ink tabular-nums">
+                            Belum Bayar: {item.orderCode}
+                          </span>
+                          <OrderCountdown
+                            expiresAt={item.paymentExpiresAt}
+                            createdAt={item.createdAt}
+                            compact
+                          />
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                          Segera scan QRIS TOKO ANDREAS dan unggah bukti bayar
+                          sebelum waktu 24 jam berakhir.
+                        </p>
+                      </Link>
+                    ))}
+
+                    {notifications.map((notif) => (
+                      <Link
+                        key={notif.id}
+                        href={`/cek-pesanan?code=${encodeURIComponent(
+                          notif.orderCode
+                        )}&wa=${encodeURIComponent(notif.customerWhatsapp)}`}
+                        onClick={() => {
+                          markNotificationRead(notif.id);
+                          setNotifOpen(false);
+                        }}
+                        className={`block rounded-xl border p-3 transition-colors ${
+                          notif.read
+                            ? "border-subtle bg-canvas hover:border-control"
+                            : "border-forest/45 bg-[var(--tint-forest-soft)] hover:border-forest"
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <p className="text-xs font-bold text-ink">
+                            {notif.title}
+                          </p>
+                          {!notif.read && (
+                            <span
+                              className="mt-1 h-2 w-2 shrink-0 rounded-full bg-forest"
+                              aria-label="Belum dibaca"
+                            />
+                          )}
+                        </div>
+                        <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                          {notif.message}
+                        </p>
+                      </Link>
+                    ))}
+
+                    {unpaidOrders.length === 0 && notifications.length === 0 && (
+                      <p className="py-5 text-center text-xs text-muted">
+                        Belum ada notifikasi pesanan baru. Update status bayar,
+                        pengemasan 4 lapis, dan pengiriman akan muncul otomatis
+                        di sini.
+                      </p>
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
           <ThemeToggle />
 
           <motion.button
@@ -116,7 +362,7 @@ export function SiteHeader() {
               <circle cx="18" cy="20" r="1.5" />
               <path d="M6 6L5 3H2" />
             </motion.svg>
-            <span>Keranjang</span>
+            <span className="hidden sm:inline">Keranjang</span>
             <motion.span
               key={`cart-badge-${totalCount}`}
               initial={reduceMotion ? false : { scale: 0.72 }}
@@ -172,11 +418,12 @@ export function SiteHeader() {
                       }`}
                     >
                       <span>{item.label}</span>
-                      {item.href === "/cek-pesanan" && activeOrders.length > 0 && (
-                        <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-2 py-0.5 text-xs font-bold text-white tabular-nums">
-                          {activeOrders.length}
-                        </span>
-                      )}
+                      {item.href === "/cek-pesanan" &&
+                        activeOrders.length > 0 && (
+                          <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-2 py-0.5 text-xs font-bold text-white tabular-nums">
+                            {activeOrders.length}
+                          </span>
+                        )}
                     </Link>
                   </li>
                 );
@@ -187,28 +434,39 @@ export function SiteHeader() {
       </AnimatePresence>
 
       {primaryActive && primaryMeta && (
-        <div className="border-t border-subtle bg-sand/90">
+        <div className="border-t border-subtle bg-sand/95">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs sm:px-6">
             <div className="flex flex-wrap items-center gap-2 text-ink">
               <span
                 className={`inline-block h-2 w-2 rounded-full ${
-                  primaryMeta.tone === "green"
+                  primaryMeta.tone === "green" ||
+                  primaryMeta.tone === "forest-soft"
                     ? "bg-forest"
                     : primaryMeta.tone === "red"
                     ? "bg-chili"
+                    : primaryMeta.tone === "ink"
+                    ? "bg-ink"
                     : "bg-amber-bg"
                 }`}
                 aria-hidden="true"
               />
               <span className="font-semibold tabular-nums">
-                Pesanan {primaryActive.orderCode}:
+                {primaryActive.orderCode}
               </span>
               <span className="rounded-full border border-subtle bg-surface px-2.5 py-0.5 font-semibold">
                 {primaryMeta.shortLabel}
               </span>
+              {isUnpaidOrderStatus(primaryActive.status) &&
+                primaryActive.paymentMethod !== "cod_tunai" && (
+                  <OrderCountdown
+                    expiresAt={primaryActive.paymentExpiresAt}
+                    createdAt={primaryActive.createdAt}
+                    compact
+                  />
+                )}
               {activeOrders.length > 1 && (
                 <span className="text-muted">
-                  (+{activeOrders.length - 1} pesanan lain)
+                  (+{activeOrders.length - 1} lainnya)
                 </span>
               )}
             </div>
@@ -219,11 +477,7 @@ export function SiteHeader() {
               )}&wa=${encodeURIComponent(primaryActive.customerWhatsapp)}`}
               className="font-semibold text-forest underline-offset-2 hover:underline"
             >
-              {primaryActive.status === "menunggu_konfirmasi"
-                ? "Lihat QRIS & Status"
-                : primaryActive.status === "dikirim"
-                ? "Konfirmasi Diterima"
-                : "Lihat Status & Detail"}
+              {getBannerCtaText(primaryActive.status)}
             </Link>
           </div>
         </div>

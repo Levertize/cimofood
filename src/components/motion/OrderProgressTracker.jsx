@@ -8,54 +8,145 @@ import {
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 
-function PendingReceiptSvg({ reached, active, reduceMotion }) {
+function UnpaidQrisSvg({ reached, reduceMotion }) {
   const draw = (delay) =>
     reduceMotion || !reached
       ? {}
       : {
-          initial: { pathLength: 0, opacity: 0.4 },
+          initial: { pathLength: 0, opacity: 0.45 },
           animate: { pathLength: 1, opacity: 1 },
-          transition: { duration: 0.5, delay, ease: EASE.out },
+          transition: { duration: 0.45, delay, ease: EASE.out },
         };
 
   return (
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-7 w-7"
+      className="h-6 w-6"
       aria-hidden="true"
       focusable="false"
     >
+      <motion.rect
+        x="7"
+        y="7"
+        width="8"
+        height="8"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        {...draw(0.05)}
+      />
+      <motion.rect
+        x="21"
+        y="7"
+        width="8"
+        height="8"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        {...draw(0.12)}
+      />
+      <motion.rect
+        x="7"
+        y="21"
+        width="8"
+        height="8"
+        rx="1.5"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        {...draw(0.18)}
+      />
+      <rect x="9.7" y="9.7" width="2.6" height="2.6" fill="currentColor" />
+      <rect x="23.7" y="9.7" width="2.6" height="2.6" fill="currentColor" />
+      <rect x="9.7" y="23.7" width="2.6" height="2.6" fill="currentColor" />
       <motion.path
-        d="M9 6.5h13a2 2 0 0 1 2 2v18.5l-2.8-2-2.7 2-2.7-2-2.8 2-2.7-2-2.3 1.7V8.5a2 2 0 0 1 1-1.73Z"
+        d="M21 21h3v3h-3zM26 21h3v2M21 27h3M26 26h3v3h-3"
         stroke="currentColor"
         strokeWidth="1.75"
         strokeLinecap="round"
         strokeLinejoin="round"
-        {...draw(0.06)}
+        {...draw(0.24)}
       />
+    </svg>
+  );
+}
+
+function VerifyPaymentSvg({ reached, reduceMotion }) {
+  const draw = (delay) =>
+    reduceMotion || !reached
+      ? {}
+      : {
+          initial: { pathLength: 0, opacity: 0.45 },
+          animate: { pathLength: 1, opacity: 1 },
+          transition: { duration: 0.45, delay, ease: EASE.out },
+        };
+
+  return (
+    <svg
+      viewBox="0 0 36 36"
+      fill="none"
+      className="h-6 w-6"
+      aria-hidden="true"
+      focusable="false"
+    >
       <motion.path
-        d="M12.5 12h6M12.5 16h8M12.5 20h4.5"
+        d="M18 5.5 28 9.2v8.2c0 6.2-4.1 10.7-10 13.1-5.9-2.4-10-6.9-10-13.1V9.2L18 5.5Z"
         stroke="currentColor"
-        strokeWidth="1.65"
-        strokeLinecap="round"
-        {...draw(0.18)}
-      />
-      <motion.path
-        d="M23 19.5c3.3 0 6 2.2 6 5 0 1.1-.45 2.1-1.2 2.9l.7 2.4-2.5-.8c-.9.3-1.9.5-3 .5-3.3 0-6-2.2-6-5s2.7-5 6-5Z"
-        fill={active ? "currentColor" : "var(--bg-surface)"}
-        fillOpacity={active ? "0.14" : "1"}
-        stroke="currentColor"
-        strokeWidth="1.65"
+        strokeWidth="1.75"
         strokeLinejoin="round"
-        initial={reduceMotion ? false : { scale: 0.8, opacity: 0 }}
-        animate={{ scale: 1, opacity: 1 }}
-        transition={{ ...SPRING.pop, delay: 0.2 }}
-        style={{ transformOrigin: "23px 24.5px" }}
+        {...draw(0.08)}
       />
-      <circle cx="21" cy="24.5" r="0.9" fill="currentColor" />
-      <circle cx="23.5" cy="24.5" r="0.9" fill="currentColor" />
-      <circle cx="26" cy="24.5" r="0.9" fill="currentColor" />
+      <motion.path
+        d="M13.5 18.2 16.7 21.4 23 14.8"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        {...draw(0.24)}
+      />
+    </svg>
+  );
+}
+
+function PackingBoxSvg({ reached, reduceMotion }) {
+  const draw = (delay) =>
+    reduceMotion || !reached
+      ? {}
+      : {
+          initial: { pathLength: 0, opacity: 0.45 },
+          animate: { pathLength: 1, opacity: 1 },
+          transition: { duration: 0.45, delay, ease: EASE.out },
+        };
+
+  return (
+    <svg
+      viewBox="0 0 36 36"
+      fill="none"
+      className="h-6 w-6"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <motion.path
+        d="M18 6.5 29 12.2v11.6L18 29.5 7 23.8V12.2L18 6.5Z"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        strokeLinejoin="round"
+        {...draw(0.08)}
+      />
+      <motion.path
+        d="M7 12.2 18 18l11-5.8M18 18v11.5"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+        {...draw(0.2)}
+      />
+      <motion.path
+        d="M12.5 9.3 23.5 15.1"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        {...draw(0.28)}
+      />
     </svg>
   );
 }
@@ -65,23 +156,23 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
     reduceMotion || !reached
       ? {}
       : {
-          initial: { pathLength: 0, opacity: 0.4 },
+          initial: { pathLength: 0, opacity: 0.45 },
           animate: { pathLength: 1, opacity: 1 },
-          transition: { duration: 0.5, delay, ease: EASE.out },
+          transition: { duration: 0.45, delay, ease: EASE.out },
         };
 
   return (
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-7 w-7"
+      className="h-6 w-6"
       aria-hidden="true"
       focusable="false"
     >
       <motion.g
         initial={reduceMotion || !reached ? false : { x: -4, opacity: 0.6 }}
         animate={{ x: 0, opacity: 1 }}
-        transition={{ duration: 0.55, delay: 0.22, ease: EASE.out }}
+        transition={{ duration: 0.5, delay: 0.16, ease: EASE.out }}
       >
         <path
           d="M7 11.5h13.5v12H7a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 7 11.5Z"
@@ -95,17 +186,10 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
           strokeWidth="1.75"
           strokeLinejoin="round"
         />
-        <path
-          d="M11 11.5v4.5h4.5v-4.5"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
         <circle
           cx="11.5"
           cy="25"
-          r="2.6"
+          r="2.5"
           fill={active ? "var(--brand-forest)" : "var(--bg-surface)"}
           stroke="currentColor"
           strokeWidth="1.75"
@@ -113,7 +197,7 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
         <circle
           cx="25"
           cy="25"
-          r="2.6"
+          r="2.5"
           fill={active ? "var(--brand-forest)" : "var(--bg-surface)"}
           stroke="currentColor"
           strokeWidth="1.75"
@@ -124,7 +208,7 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
         stroke="currentColor"
         strokeWidth="1.6"
         strokeLinecap="round"
-        {...draw(0.32)}
+        {...draw(0.28)}
       />
     </svg>
   );
@@ -135,7 +219,7 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-7 w-7"
+      className="h-6 w-6"
       aria-hidden="true"
       focusable="false"
     >
@@ -146,7 +230,7 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
         strokeLinejoin="round"
         initial={reduceMotion || !reached ? false : { scale: 0.85, opacity: 0.4 }}
         animate={{ scale: 1, opacity: 1 }}
-        transition={{ ...SPRING.pop, delay: 0.36 }}
+        transition={{ ...SPRING.pop, delay: 0.28 }}
         style={{ transformOrigin: "18px 18px" }}
       />
       <motion.path
@@ -157,13 +241,13 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
         strokeLinejoin="round"
         initial={reduceMotion || !reached ? false : { pathLength: 0 }}
         animate={{ pathLength: 1 }}
-        transition={{ duration: 0.45, delay: 0.46, ease: EASE.out }}
+        transition={{ duration: 0.42, delay: 0.36, ease: EASE.out }}
       />
       {active && !reduceMotion && (
         <motion.g
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: [0.7, 1.08, 1], opacity: [0, 1, 0.7] }}
-          transition={{ duration: 0.65, delay: 0.56, ease: EASE.out }}
+          transition={{ duration: 0.6, delay: 0.45, ease: EASE.out }}
           style={{ transformOrigin: "18px 18px" }}
         >
           <path
@@ -210,7 +294,12 @@ function CancelledReceiptSvg({ reduceMotion }) {
   );
 }
 
-export function OrderProgressTracker({ status, isOutOfTown = false }) {
+export function OrderProgressTracker({
+  status,
+  isOutOfTown = false,
+  isCodCash = false,
+  cancelReason = "",
+}) {
   const reduceMotion = useSafeReducedMotion();
 
   if (status === "dibatalkan") {
@@ -225,9 +314,8 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
         <div>
           <p className="text-sm font-bold text-ink">Pesanan Dibatalkan</p>
           <p className="mt-1 text-xs leading-relaxed text-muted sm:text-sm">
-            Pesanan ini sudah dibatalkan oleh admin atau sesuai konfirmasi di
-            WhatsApp. Kamu bisa membuat pesanan baru kapan saja lewat halaman
-            Katalog.
+            {cancelReason ||
+              "Pesanan ini sudah dibatalkan dan stok produk otomatis dikembalikan. Kamu bisa membuat pesanan baru kapan saja lewat halaman Katalog."}
           </p>
         </div>
       </div>
@@ -235,38 +323,54 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
   }
 
   const currentIdx = Math.max(0, getOrderFlowStepIndex(status));
-  const progressRatio = currentIdx === 0 ? 0.06 : currentIdx === 1 ? 0.5 : 1;
+  const progressRatio = currentIdx === 0 ? 0.04 : currentIdx / 4;
 
   const steps = [
     {
-      id: "pending",
+      id: "unpaid",
       num: "01",
-      title: "Pending",
-      desc: "Konfirmasi stok & total via WhatsApp",
-      Icon: PendingReceiptSvg,
+      title: isCodCash ? "Pesanan Masuk" : "Belum Bayar",
+      desc: isCodCash
+        ? "COD tunai tercatat & stok dikunci"
+        : "Bayar QRIS & unggah bukti (24 jam)",
+      Icon: UnpaidQrisSvg,
     },
     {
-      id: "process",
+      id: "verify",
       num: "02",
-      title: "Diproses / Dikirim",
-      desc: isOutOfTown
-        ? "Packing 4 lapis & kirim lewat Shopee"
-        : "Packing 4 lapis & antar COD Purwokerto",
+      title: isCodCash ? "Konfirmasi COD" : "Verifikasi Bayar",
+      desc: isCodCash
+        ? "Siap langsung dikemas tanpa QRIS"
+        : "Admin cek foto bukti bayar QRIS",
+      Icon: VerifyPaymentSvg,
+    },
+    {
+      id: "packing",
+      num: "03",
+      title: "Sedang Dikemas",
+      desc: "SOP 4 lapis & foto bukti packing",
+      Icon: PackingBoxSvg,
+    },
+    {
+      id: "shipping",
+      num: "04",
+      title: "Dikirim",
+      desc: isOutOfTown ? "Kirim via ekspedisi Shopee" : "Diantar kurir COD",
       Icon: DeliveryTruckSvg,
     },
     {
       id: "done",
-      num: "03",
+      num: "05",
       title: "Selesai",
-      desc: "Pesanan tiba utuh & diterima pembeli",
+      desc: "Tiba utuh & diterima pembeli",
       Icon: CompletedSealSvg,
     },
   ];
 
   const statusHint =
-    currentIdx === 2
-      ? "Tuntas · 3 dari 3"
-      : `Tahap ${currentIdx + 1} dari 3`;
+    currentIdx === 4
+      ? "Tuntas · 5 dari 5"
+      : `Tahap ${currentIdx + 1} dari 5`;
 
   return (
     <div className="rounded-2xl border border-subtle bg-canvas p-5 sm:p-6">
@@ -286,17 +390,17 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
       <div className="relative">
         <div
           aria-hidden="true"
-          className="pointer-events-none hidden sm:block absolute left-[16.6667%] right-[16.6667%] top-[27px] h-2"
+          className="pointer-events-none hidden md:block absolute left-[10%] right-[10%] top-[23px] h-2"
         >
           <svg
-            viewBox="0 0 600 8"
+            viewBox="0 0 800 8"
             preserveAspectRatio="none"
             className="h-full w-full overflow-visible"
           >
             <line
               x1="0"
               y1="4"
-              x2="600"
+              x2="800"
               y2="4"
               stroke="var(--border-subtle)"
               strokeWidth="2.5"
@@ -304,7 +408,7 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
               strokeLinecap="round"
             />
             <motion.path
-              d="M 0 4 H 600"
+              d="M 0 4 H 800"
               fill="none"
               stroke="var(--brand-forest)"
               strokeWidth="3"
@@ -316,23 +420,23 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
           </svg>
         </div>
 
-        <ol className="grid grid-cols-1 gap-5 sm:grid-cols-3 sm:gap-4">
+        <ol className="grid grid-cols-1 gap-4 md:grid-cols-5 md:gap-3">
           {steps.map((step, idx) => {
             const reached = idx <= currentIdx;
             const isCurrent = idx === currentIdx;
-            const isPassed = idx < currentIdx || (idx === 2 && currentIdx === 2);
+            const isPassed = idx < currentIdx || (idx === 4 && currentIdx === 4);
             const StepIcon = step.Icon;
 
             return (
               <li
                 key={step.id}
                 aria-current={isCurrent ? "step" : undefined}
-                className="relative flex items-start gap-4 sm:flex-col sm:items-center sm:text-center"
+                className="relative flex items-start gap-3.5 md:flex-col md:items-center md:text-center"
               >
                 {idx < steps.length - 1 && (
                   <span
                     aria-hidden="true"
-                    className={`sm:hidden absolute left-[27px] top-[58px] -bottom-4 w-[2px] ${
+                    className={`md:hidden absolute left-[23px] top-[50px] -bottom-3 w-[2px] ${
                       idx < currentIdx ? "bg-forest" : "bg-subtle"
                     }`}
                   />
@@ -344,9 +448,9 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{
                       ...SPRING.pop,
-                      delay: reduceMotion ? 0 : idx * 0.1,
+                      delay: reduceMotion ? 0 : idx * 0.08,
                     }}
-                    className={`grid h-14 w-14 place-items-center rounded-full border-2 transition-colors ${
+                    className={`grid h-12 w-12 place-items-center rounded-full border-2 transition-colors ${
                       isCurrent
                         ? "border-forest bg-forest text-white shadow-[0_6px_18px_rgba(31,78,61,0.22)] ring-4 ring-[var(--tint-forest-soft)]"
                         : reached
@@ -367,7 +471,7 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{
                         ...SPRING.pop,
-                        delay: reduceMotion ? 0 : 0.25 + idx * 0.1,
+                        delay: reduceMotion ? 0 : 0.2 + idx * 0.08,
                       }}
                       className="absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-canvas bg-forest text-white"
                       aria-hidden="true"
@@ -387,22 +491,22 @@ export function OrderProgressTracker({ status, isOutOfTown = false }) {
                   )}
                 </div>
 
-                <div className="min-w-0 pt-1 sm:pt-0">
+                <div className="min-w-0 pt-0.5 md:pt-0">
                   <p
-                    className={`text-[11px] font-semibold uppercase tracking-[0.06em] tabular-nums ${
+                    className={`text-[10px] font-semibold uppercase tracking-[0.06em] tabular-nums ${
                       reached ? "text-forest" : "text-muted"
                     }`}
                   >
                     Tahap {step.num}
                   </p>
                   <p
-                    className={`mt-0.5 font-display text-base font-bold leading-snug ${
+                    className={`mt-0.5 font-display text-sm font-bold leading-snug ${
                       reached ? "text-ink" : "text-muted"
                     }`}
                   >
                     {step.title}
                   </p>
-                  <p className="mt-1 text-xs leading-relaxed text-muted">
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
                     {step.desc}
                   </p>
                 </div>
