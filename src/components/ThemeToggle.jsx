@@ -98,7 +98,7 @@ export function ThemeToggle() {
       aria-label={isDark ? "Ganti ke tema terang" : "Ganti ke tema gelap"}
       aria-pressed={isDark}
       title={isDark ? "Tema Terang" : "Tema Gelap"}
-      className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-control bg-surface text-ink hover:bg-sand overflow-hidden transition-colors duration-200 active:scale-[0.97]"
+      className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full text-muted hover:bg-sand/80 hover:text-ink overflow-hidden transition-colors duration-200 active:scale-[0.97]"
     >
       {/* Ikon Matahari (Terang) */}
       <svg

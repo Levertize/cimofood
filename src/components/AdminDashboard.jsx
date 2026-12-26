@@ -876,18 +876,24 @@ export function AdminDashboard({
 
   return (
     <div className="min-h-dvh bg-canvas text-ink">
-      <header className="border-b border-subtle bg-surface">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-4">
-            <Link href="/" className="font-display text-xl font-bold text-ink">
-              CimoFood Admin
+      <header className="sticky top-0 z-30 border-b border-subtle bg-surface/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/"
+              className="font-display text-xl font-semibold tracking-tight text-ink"
+            >
+              CimoFood
             </Link>
-            <span className="hidden sm:inline text-xs text-muted">
+            <span className="rounded-full border border-subtle bg-sand px-2.5 py-0.5 text-[11px] font-semibold text-muted">
+              Admin
+            </span>
+            <span className="hidden md:inline text-xs text-muted">
               {adminEmail}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             {[
               { id: "orders", label: "Antrean Pesanan" },
               { id: "stock", label: "Produk & Stok" },
@@ -903,10 +909,10 @@ export function AdminDashboard({
                     setFeedback("");
                     setErrorMsg("");
                   }}
-                  className={`min-h-11 rounded-md px-4 text-sm font-semibold transition-colors ${
+                  className={`min-h-10 rounded-full px-4 text-xs font-semibold transition-colors sm:text-sm ${
                     active
                       ? "bg-ink text-canvas"
-                      : "border border-control bg-canvas text-ink hover:bg-sand"
+                      : "text-muted hover:bg-sand hover:text-ink"
                   }`}
                 >
                   {tab.label}
@@ -916,7 +922,7 @@ export function AdminDashboard({
             <button
               type="button"
               onClick={handleLogout}
-              className="min-h-11 rounded-md border border-control bg-surface px-4 text-sm font-semibold text-chili-hover hover:bg-sand"
+              className="min-h-10 rounded-full px-3.5 text-xs font-semibold text-chili-hover transition-colors hover:bg-sand sm:text-sm"
             >
               Keluar
             </button>
@@ -924,9 +930,9 @@ export function AdminDashboard({
         </div>
       </header>
 
-      <main id="main-content" className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+      <main id="main-content" className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6">
         {isPreviewMode && (
-          <div className="rounded-xl border border-amber-bg bg-sand px-4 py-3 text-sm text-ink">
+          <div className="rounded-xl border border-amber-bg/45 bg-sand px-4 py-3 text-sm text-ink">
             <strong>Mode Preview Lokal:</strong> Data pesanan dan stok saat ini
             disimpan di penyimpanan lokal sementara. Sambungkan kredensial
             Supabase di <code>.env.local</code> sebelum toko resmi dibuka.
@@ -936,7 +942,7 @@ export function AdminDashboard({
         {feedback && (
           <div
             role="status"
-            className="rounded-xl border border-forest bg-surface px-4 py-3 text-sm font-medium text-forest"
+            className="rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-4 py-3 text-sm font-medium text-[var(--tint-forest-ink)]"
           >
             {feedback}
           </div>
@@ -944,7 +950,7 @@ export function AdminDashboard({
         {errorMsg && (
           <div
             role="alert"
-            className="rounded-xl border border-chili bg-surface px-4 py-3 text-sm font-medium text-chili-hover"
+            className="rounded-xl border border-chili/50 bg-[var(--tint-chili-soft)] px-4 py-3 text-sm font-medium text-chili-hover"
           >
             {errorMsg}
           </div>
@@ -999,7 +1005,7 @@ export function AdminDashboard({
 
             <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
               <div>
-                <h1 className="font-display text-2xl font-bold text-ink">
+                <h1 className="font-display text-2xl font-semibold text-ink tabular-nums">
                   {orderFilter === "belum_bayar"
                     ? `Belum Bayar (${filteredOrders.length})`
                     : orderFilter === "verifikasi"
@@ -1031,10 +1037,10 @@ export function AdminDashboard({
                       key={t.id}
                       type="button"
                       onClick={() => setOrderFilter(t.id)}
-                      className={`min-h-11 inline-flex items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                      className={`min-h-10 inline-flex items-center gap-2 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                         active
                           ? "border-ink bg-ink text-canvas"
-                          : "border-control bg-surface text-ink hover:bg-sand"
+                          : "border-subtle bg-surface text-ink hover:bg-sand"
                       }`}
                     >
                       <span>{t.label}</span>
@@ -1069,10 +1075,10 @@ export function AdminDashboard({
                     key={sub.id}
                     type="button"
                     onClick={() => setHistoryFilter(sub.id)}
-                    className={`min-h-10 rounded-md border px-3 text-xs font-semibold ${
+                    className={`min-h-9 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                       historyFilter === sub.id
                         ? "border-forest bg-forest text-white"
-                        : "border-control bg-surface text-ink hover:bg-sand"
+                        : "border-subtle bg-surface text-ink hover:bg-sand"
                     }`}
                   >
                     {sub.label}
@@ -1162,7 +1168,7 @@ export function AdminDashboard({
                             <p className="font-semibold text-ink">
                               {order.customer_name}
                             </p>
-                            <p className="text-xs text-muted">
+                            <p className="text-xs text-muted tabular-nums">
                               HP/WA: {order.customer_whatsapp}
                             </p>
                             <p className="mt-0.5 text-xs font-medium text-forest">
@@ -1270,7 +1276,7 @@ export function AdminDashboard({
                               <button
                                 type="button"
                                 onClick={() => openOrderDrawer(order)}
-                                className="min-h-11 rounded-md border border-control bg-canvas px-3 text-xs font-semibold text-ink hover:bg-sand"
+                                className="min-h-11 rounded-md border border-subtle bg-canvas px-3 text-xs font-semibold text-ink transition-colors hover:bg-sand"
                               >
                                 Detail
                               </button>
@@ -1393,7 +1399,7 @@ export function AdminDashboard({
                         className={`min-h-10 inline-flex items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                           active
                             ? "border-ink bg-ink text-canvas"
-                            : "border-control bg-surface text-ink hover:bg-sand"
+                            : "border-subtle bg-surface text-ink hover:bg-sand"
                         }`}
                       >
                         <span>{f.label}</span>
@@ -2079,10 +2085,10 @@ export function AdminDashboard({
           <div className="grid gap-8 lg:grid-cols-12">
             <section className="lg:col-span-7 space-y-5 rounded-2xl border border-subtle bg-surface p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="font-display text-2xl font-bold text-ink">
+                <h1 className="font-display text-2xl font-semibold text-ink">
                   Rekap Penjualan &amp; Keuangan
                 </h1>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-1.5">
                   {[
                     { id: "hari", label: "24 Jam" },
                     { id: "minggu", label: "7 Hari" },
@@ -2096,10 +2102,10 @@ export function AdminDashboard({
                         setReportRange(r.id);
                         setReportNow(Date.now());
                       }}
-                      className={`min-h-11 rounded-md border px-3 text-xs font-semibold ${
+                      className={`min-h-10 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
                         reportRange === r.id
                           ? "border-ink bg-ink text-canvas"
-                          : "border-control bg-canvas text-ink"
+                          : "border-subtle bg-canvas text-ink hover:bg-sand"
                       }`}
                     >
                       {r.label}
@@ -2498,17 +2504,17 @@ export function AdminDashboard({
               role="dialog"
               aria-modal="true"
               aria-label={`Detail pesanan ${selectedOrder.order_code}`}
-              className="relative z-10 flex h-full w-full max-w-lg flex-col overflow-y-auto border-l border-control bg-surface p-6 shadow-2xl space-y-5"
+              className="relative z-10 flex h-full w-full max-w-lg flex-col space-y-5 overflow-y-auto border-l border-subtle bg-surface p-6 shadow-2xl"
             >
               <div className="flex items-start justify-between gap-3 border-b border-subtle pb-4">
                 <div>
                   <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-forest">
                     {stageSubtitle}
                   </p>
-                  <h2 className="mt-0.5 font-display text-2xl font-bold text-ink tabular-nums">
+                  <h2 className="mt-0.5 font-display text-2xl font-semibold text-ink tabular-nums">
                     {selectedOrder.order_code}
                   </h2>
-                  <p className="text-sm text-muted">
+                  <p className="text-sm text-muted tabular-nums">
                     {selectedOrder.customer_name} ({selectedOrder.customer_whatsapp})
                   </p>
                   {(selectedOrder.customer_account_email || selectedOrder.user_id) && (
@@ -2521,7 +2527,7 @@ export function AdminDashboard({
                 <button
                   type="button"
                   onClick={() => setSelectedOrder(null)}
-                  className="min-h-11 shrink-0 rounded-md border border-control px-3.5 text-sm font-semibold text-ink hover:bg-sand"
+                  className="min-h-10 shrink-0 rounded-full border border-subtle px-3.5 text-xs font-semibold text-ink transition-colors hover:bg-sand"
                 >
                   Tutup
                 </button>
@@ -2530,7 +2536,7 @@ export function AdminDashboard({
               {drawerFeedback && (
                 <div
                   role="status"
-                  className="rounded-lg border border-forest bg-sand p-3 text-xs font-medium text-forest"
+                  className="rounded-lg border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] p-3 text-xs font-medium text-[var(--tint-forest-ink)]"
                 >
                   {drawerFeedback}
                 </div>
@@ -2538,7 +2544,7 @@ export function AdminDashboard({
               {drawerError && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-chili bg-canvas p-3 text-xs font-medium text-chili-hover"
+                  className="rounded-lg border border-chili/50 bg-[var(--tint-chili-soft)] p-3 text-xs font-medium text-chili-hover"
                 >
                   {drawerError}
                 </div>

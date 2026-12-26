@@ -205,17 +205,17 @@ export function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-subtle bg-canvas/95 backdrop-blur-sm">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-1.5 px-3 py-3 sm:gap-4 sm:px-6">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2.5 sm:px-6 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4">
         <Link
           href="/"
-          className="inline-flex min-h-11 shrink-0 items-center font-display text-lg font-bold tracking-tight text-ink sm:text-2xl"
+          className="inline-flex min-h-11 shrink-0 items-center justify-self-start font-display text-xl font-bold tracking-tight text-ink sm:text-2xl"
         >
           CimoFood
         </Link>
 
         <nav
           aria-label="Navigasi utama"
-          className="hidden md:flex items-center gap-2"
+          className="hidden md:flex items-center justify-center gap-7 justify-self-center"
         >
           {navItems.map((item) => {
             const active = pathname === item.href;
@@ -223,13 +223,20 @@ export function SiteHeader() {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`min-h-11 inline-flex items-center gap-1.5 rounded-md px-3.5 text-sm font-semibold transition-colors ${
+                aria-current={active ? "page" : undefined}
+                className={`relative min-h-11 inline-flex items-center gap-1.5 px-1 text-sm font-semibold transition-colors ${
                   active
-                    ? "bg-sand text-ink underline decoration-2 underline-offset-4"
-                    : "text-muted hover:bg-sand hover:text-ink"
+                    ? "text-ink"
+                    : "text-muted hover:text-ink"
                 }`}
               >
-                <span>{item.label}</span>
+                <span
+                  className={`py-1 border-b-2 transition-colors ${
+                    active ? "border-chili" : "border-transparent"
+                  }`}
+                >
+                  {item.label}
+                </span>
                 {item.href === "/cek-pesanan" && activeOrders.length > 0 && (
                   <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-forest px-1.5 py-0.5 text-[11px] font-bold text-white tabular-nums">
                     {activeOrders.length}
@@ -240,7 +247,7 @@ export function SiteHeader() {
           })}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        <div className="flex shrink-0 items-center justify-end justify-self-end gap-1 sm:gap-2">
           <div ref={notifWrapRef} className="relative">
             <motion.button
               type="button"
@@ -250,11 +257,11 @@ export function SiteHeader() {
                 badgeCount > 0 ? `, ${badgeCount} perlu perhatian` : ""
               }`}
               {...pressProps}
-              className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full border border-control bg-surface text-ink hover:bg-sand transition-colors"
+              className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full text-muted hover:bg-sand/80 hover:text-ink transition-colors"
             >
               <svg
-                width="17"
-                height="17"
+                width="18"
+                height="18"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -267,7 +274,7 @@ export function SiteHeader() {
                 <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
               </svg>
               {badgeCount > 0 && (
-                <span className="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                <span className="absolute right-1 top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-chili px-1 text-[10px] font-bold text-white tabular-nums">
                   {badgeCount > 9 ? "9+" : badgeCount}
                 </span>
               )}
@@ -414,10 +421,12 @@ export function SiteHeader() {
 
           <div ref={accountWrapRef} className="relative hidden sm:block">
             {authLoading ? (
-              <span
-                aria-hidden="true"
-                className="inline-block h-11 w-20 rounded-full border border-subtle bg-sand/70"
-              />
+              <Link
+                href="/masuk"
+                className="min-h-11 inline-flex items-center rounded-full px-2.5 text-sm font-semibold text-muted hover:text-ink transition-colors"
+              >
+                Masuk
+              </Link>
             ) : user ? (
               <>
                 <motion.button
@@ -429,7 +438,7 @@ export function SiteHeader() {
                   aria-expanded={accountOpen}
                   aria-label={`Menu akun ${user.fullName || user.email}`}
                   {...pressProps}
-                  className="min-h-11 inline-flex items-center gap-2 rounded-full border border-control bg-surface pl-1.5 pr-3.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
+                  className="min-h-11 inline-flex items-center gap-2 rounded-full pl-1.5 pr-2.5 text-sm font-semibold text-ink hover:bg-sand/80 transition-colors"
                 >
                   <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-forest text-[11px] font-bold text-white">
                     {getUserInitials(user)}
@@ -533,7 +542,7 @@ export function SiteHeader() {
             ) : (
               <Link
                 href="/masuk"
-                className="min-h-11 inline-flex items-center rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
+                className="min-h-11 inline-flex items-center rounded-full px-2.5 text-sm font-semibold text-muted hover:bg-sand/80 hover:text-ink transition-colors"
               >
                 Masuk
               </Link>
@@ -549,7 +558,7 @@ export function SiteHeader() {
                 : "Masuk untuk membuka keranjang"
             }
             {...pressProps}
-            className="min-h-11 min-w-11 inline-flex items-center justify-center gap-1 rounded-full border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:gap-2 sm:px-4 sm:text-sm"
+            className="min-h-11 min-w-11 inline-flex items-center justify-center gap-1.5 rounded-full border border-subtle bg-surface px-2.5 text-xs font-semibold text-ink hover:border-control hover:bg-sand transition-colors sm:gap-2 sm:px-4 sm:text-sm"
           >
             <motion.svg
               key={`cart-icon-${cartPulse}`}
@@ -580,7 +589,11 @@ export function SiteHeader() {
                 initial={reduceMotion ? false : { scale: 0.72 }}
                 animate={{ scale: 1 }}
                 transition={SPRING.pop}
-                className="inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1.5 py-0.5 text-xs font-bold text-white tabular-nums sm:min-w-6"
+                className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-bold tabular-nums sm:min-w-6 ${
+                  totalCount > 0
+                    ? "bg-chili text-white"
+                    : "bg-sand text-ink"
+                }`}
               >
                 {totalCount}
               </motion.span>
@@ -593,7 +606,7 @@ export function SiteHeader() {
             aria-expanded={mobileMenuOpen}
             aria-controls="mobile-nav-panel"
             {...pressProps}
-            className="md:hidden min-h-11 inline-flex items-center gap-1.5 rounded-md border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:text-sm"
+            className="md:hidden min-h-11 inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface px-3 text-xs font-semibold text-ink hover:border-control hover:bg-sand transition-colors sm:text-sm"
           >
             {user && (
               <span

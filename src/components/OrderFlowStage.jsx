@@ -9,7 +9,6 @@ import {
   TRANSITION,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
-import { SectionBackdrop } from "./motion/SectionBackdrop";
 
 const ORDER_BEATS = [
   {
@@ -658,7 +657,6 @@ function StageMock({ beatId, reduceMotion }) {
 }
 
 export function OrderFlowStage() {
-  const sectionRef = useRef(null);
   const tabRefs = useRef([]);
   const lastBeatRef = useRef(0);
   const reduceMotion = useSafeReducedMotion();
@@ -700,12 +698,10 @@ export function OrderFlowStage() {
 
   return (
     <section
-      ref={sectionRef}
       id="alur-pemesanan"
       aria-labelledby="alur-heading"
       className="relative overflow-hidden bg-[var(--bg-forest-band)] py-12 text-[var(--ink-on-forest)] sm:py-14 lg:py-16"
     >
-      <SectionBackdrop targetRef={sectionRef} variant="order" />
       <div className="relative z-10 mx-auto w-full max-w-6xl px-4 sm:px-6">
         <div className="mb-8 max-w-2xl lg:mb-10">
           <h2

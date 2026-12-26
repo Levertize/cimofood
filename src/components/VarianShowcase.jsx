@@ -8,13 +8,14 @@ import { toast } from "sonner";
 import { LOW_STOCK_THRESHOLD } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
 import {
+  EASE,
   TRANSITION,
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
 import { useAuth } from "./AuthProvider";
 import { useCart } from "./CartProvider";
-import { FlavorMini, flavorLabel, getFlavorPalette } from "./FlavorArt";
+import { flavorLabel, getFlavorPalette } from "./FlavorArt";
 
 const MotionLink = motion.create(Link);
 
@@ -92,8 +93,6 @@ function VariantCard({
   onQuickBuy,
   onAddToCart,
 }) {
-  const [revealedByFocus, setRevealedByFocus] = useState(false);
-
   const variants = product.variants || [];
   const cheapest = getCheapestAvailableVariant(variants);
   const cheapestStock = getVariantStock(cheapest);
@@ -129,23 +128,22 @@ function VariantCard({
   return (
     <motion.div
       className={`w-[80vw] max-w-[300px] shrink-0 snap-start md:w-auto md:max-w-none md:shrink ${colSpan}`}
-      initial={reduceMotion ? false : { opacity: 0, y: 18 }}
-      animate={revealedByFocus ? { opacity: 1, y: 0 } : undefined}
-      whileInView={reduceMotion ? undefined : { opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.12 }}
+      initial={reduceMotion ? false : { y: 10 }}
+      whileInView={reduceMotion ? undefined : { y: 0 }}
+      viewport={{ once: true, amount: "some" }}
       transition={{
-        ...TRANSITION.reveal,
-        delay: reduceMotion || revealedByFocus ? 0 : idx * 0.06,
+        duration: 0.28,
+        ease: EASE.out,
+        delay: reduceMotion ? 0 : idx * 0.03,
       }}
-      onFocusCapture={() => setRevealedByFocus(true)}
     >
       <article
         className={`group flex h-full overflow-hidden rounded-2xl border border-subtle bg-surface transition-[transform,border-color,box-shadow] duration-200 ease-out [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:border-control [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[0_12px_28px_rgba(23,22,20,0.08)] ${layoutDirection}`}
       >
         <div
-          className={`relative shrink-0 overflow-hidden bg-sand ${mediaSizing}`}
+          className={`product-photo-frame relative shrink-0 overflow-hidden bg-sand ${mediaSizing}`}
           style={{
-            backgroundImage: `radial-gradient(circle at 85% 15%, color-mix(in srgb, ${palette.accent} 18%, transparent), transparent 64%)`,
+            backgroundImage: `radial-gradient(circle at 85% 15%, color-mix(in srgb, ${palette.accent} 14%, transparent), transparent 64%)`,
           }}
         >
           <img
@@ -155,11 +153,6 @@ function VariantCard({
             height="480"
             className="h-full w-full object-cover transition-transform duration-300 ease-out [@media(hover:hover)_and_(pointer:fine)]:group-hover:scale-[1.04]"
           />
-
-          <div className="absolute bottom-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface/95 py-1 pl-1.5 pr-2.5 text-xs font-semibold text-ink">
-            <FlavorMini slug={product.slug} className="h-4 w-5 shrink-0" />
-            <span>{flavorLabel(product.name)}</span>
-          </div>
 
           <span
             className={`absolute right-2.5 top-2.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
@@ -180,7 +173,10 @@ function VariantCard({
 
         <div className="flex flex-1 flex-col justify-between p-4 sm:p-5">
           <div>
-            <h3 className="font-display text-xl font-bold leading-snug text-ink">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted">
+              Varian {flavorLabel(product.name)}
+            </p>
+            <h3 className="mt-1 font-display text-xl font-bold leading-snug text-ink">
               {product.name}
             </h3>
             {product.description && (
@@ -189,7 +185,7 @@ function VariantCard({
               </p>
             )}
             {sizeSummary && (
-              <p className="mt-2.5 text-[11px] font-medium text-muted">
+              <p className="mt-2.5 text-[11px] font-medium text-muted tabular-nums">
                 Kemasan: {sizeSummary}
               </p>
             )}
@@ -234,11 +230,17 @@ function VariantCard({
                 type="button"
                 disabled={!isAvailable}
                 onClick={() => onAddToCart(product, cheapest)}
+                aria-label={
+                  isJustAdded
+                    ? `${product.name} ditambahkan ke keranjang`
+                    : `Tambah ${product.name} ke Keranjang`
+                }
+                title="Tambah ke Keranjang"
                 {...cartPressProps}
-                className={`min-h-11 inline-flex items-center justify-center rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors disabled:border-dashed disabled:bg-sand disabled:text-muted sm:text-sm ${
+                className={`min-h-11 min-w-11 shrink-0 inline-flex items-center justify-center rounded-full border transition-colors disabled:border-dashed disabled:bg-sand disabled:text-muted ${
                   isJustAdded
                     ? "border-forest bg-forest text-white"
-                    : "border-control bg-canvas text-ink hover:bg-sand"
+                    : "border-subtle bg-canvas text-ink hover:border-control hover:bg-sand"
                 }`}
               >
                 <AnimatePresence mode="wait" initial={false}>
@@ -246,18 +248,18 @@ function VariantCard({
                     <motion.span
                       key="added"
                       initial={
-                        reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }
+                        reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }
                       }
-                      animate={{ opacity: 1, y: 0 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       exit={
-                        reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }
+                        reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }
                       }
                       transition={TRANSITION.swap}
-                      className="inline-flex items-center gap-1.5"
+                      className="inline-flex items-center justify-center"
                     >
                       <svg
                         viewBox="0 0 16 16"
-                        className="h-3.5 w-3.5"
+                        className="h-4 w-4"
                         fill="none"
                         stroke="currentColor"
                         strokeWidth="2.4"
@@ -267,21 +269,34 @@ function VariantCard({
                       >
                         <path d="M3.5 8.5l3 3 6-7" />
                       </svg>
-                      <span>Ditambahkan</span>
                     </motion.span>
                   ) : (
                     <motion.span
                       key="add"
                       initial={
-                        reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }
+                        reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }
                       }
-                      animate={{ opacity: 1, y: 0 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       exit={
-                        reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6 }
+                        reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.7 }
                       }
                       transition={TRANSITION.swap}
+                      className="inline-flex items-center justify-center"
                     >
-                      + Keranjang
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-[18px] w-[18px]"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <circle cx="9" cy="20" r="1.5" />
+                        <circle cx="18" cy="20" r="1.5" />
+                        <path d="M2.5 3.5h3l2.2 11.2a1.8 1.8 0 0 0 1.8 1.4h8.4a1.8 1.8 0 0 0 1.7-1.3L21 8H7.2" />
+                      </svg>
                     </motion.span>
                   )}
                 </AnimatePresence>
@@ -381,9 +396,12 @@ export function VarianShowcase({ products }) {
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6">
         <div className="mb-6 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div className="max-w-xl">
+            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-amber-ink">
+              Etalase Resmi CimoFood
+            </p>
             <h2
               id="varian-heading"
-              className="font-display text-3xl font-bold tracking-[-0.02em] text-ink text-balance sm:text-4xl"
+              className="mt-1.5 font-display text-3xl font-bold tracking-[-0.02em] text-ink text-balance sm:text-4xl"
             >
               Pilih Rasa &amp; Ukuran Kemasan
             </h2>
@@ -395,9 +413,20 @@ export function VarianShowcase({ products }) {
           <MotionLink
             href="/katalog?kategori=varian"
             {...pressProps}
-            className="min-h-11 inline-flex items-center self-start rounded-md border border-control bg-surface px-4 text-sm font-semibold text-ink hover:bg-canvas transition-colors md:shrink-0"
+            className="min-h-11 inline-flex items-center gap-2 self-start rounded-full border border-subtle bg-surface px-5 text-sm font-semibold text-ink hover:border-control hover:bg-canvas transition-colors md:shrink-0"
           >
-            Lihat Semua di Katalog
+            <span>Lihat Semua di Katalog</span>
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              aria-hidden="true"
+            >
+              <path d="M5 12h14M13 5l7 7-7 7" />
+            </svg>
           </MotionLink>
         </div>
 
@@ -405,7 +434,7 @@ export function VarianShowcase({ products }) {
           Geser ke samping untuk melihat semua {items.length} varian rasa
         </p>
 
-        <div className="rail-scroll flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory md:grid md:grid-cols-2 md:gap-5 md:overflow-visible md:pb-0 lg:grid-cols-6">
+        <div className="rail-scroll flex gap-4 overflow-x-auto overflow-y-hidden pb-2 snap-x snap-mandatory md:grid md:grid-cols-2 md:gap-5 md:overflow-visible md:pb-0 lg:grid-cols-6">
           {items.map((product, idx) => {
             const cheapest = getCheapestAvailableVariant(product.variants);
             const cardKey = `${product.id}-${cheapest?.id || ""}`;

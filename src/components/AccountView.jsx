@@ -125,38 +125,40 @@ export function AccountView({ initialUser, initialOrders = [] }) {
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12 space-y-6">
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-8 sm:px-6 sm:py-12">
       <section className="rounded-2xl border border-subtle bg-sand p-6 sm:p-8">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-forest font-display text-xl font-bold text-white">
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-forest font-display text-xl font-semibold text-white">
               {getInitials(fullName || initialUser?.fullName, initialUser?.email)}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-display text-2xl font-bold text-ink sm:text-3xl">
+                <h1 className="font-display text-2xl font-semibold tracking-[-0.02em] text-ink sm:text-3xl">
                   {fullName || initialUser?.fullName || "Akun Pembeli"}
                 </h1>
                 <span className="rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--tint-forest-ink)]">
                   {initialUser?.isAdmin ? "Admin & Pembeli" : "Pembeli Terdaftar"}
                 </span>
               </div>
-              <p className="mt-0.5 text-sm text-muted">{initialUser?.email}</p>
+              <p className="mt-0.5 truncate text-sm text-muted">
+                {initialUser?.email}
+              </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
             {initialUser?.isAdmin && (
               <Link
                 href="/admin"
-                className="min-h-11 inline-flex items-center rounded-full bg-ink px-4 text-xs font-semibold text-canvas hover:opacity-90 transition-opacity sm:text-sm"
+                className="min-h-10 inline-flex items-center rounded-full bg-ink px-4 text-xs font-semibold text-canvas transition-opacity hover:opacity-90 sm:text-sm"
               >
-                Buka Dasbor Admin
+                Dasbor Admin
               </Link>
             )}
             <Link
               href="/cek-pesanan"
-              className="min-h-11 inline-flex items-center gap-1.5 rounded-full border border-control bg-surface px-4 text-xs font-semibold text-ink hover:bg-canvas transition-colors sm:text-sm"
+              className="min-h-10 inline-flex items-center gap-1.5 rounded-full border border-subtle bg-surface px-4 text-xs font-semibold text-ink transition-colors hover:bg-canvas sm:text-sm"
             >
               <span>Pesanan Saya</span>
               {activeOrderCount > 0 && (
@@ -169,7 +171,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
               type="button"
               onClick={handleLogout}
               {...pressProps}
-              className="min-h-11 inline-flex items-center rounded-full border border-control bg-canvas px-4 text-xs font-semibold text-chili-hover hover:bg-surface transition-colors sm:text-sm"
+              className="min-h-10 inline-flex items-center rounded-full px-3 text-xs font-semibold text-chili-hover transition-colors hover:bg-surface sm:text-sm"
             >
               Keluar
             </motion.button>
@@ -179,13 +181,13 @@ export function AccountView({ initialUser, initialOrders = [] }) {
         <dl className="mt-6 grid grid-cols-2 gap-4 border-t border-subtle pt-5 sm:grid-cols-3">
           <div>
             <dt className="text-xs text-muted">Total Pesanan</dt>
-            <dd className="mt-1 font-display text-2xl font-bold text-ink tabular-nums">
+            <dd className="mt-1 font-display text-2xl font-semibold text-ink tabular-nums">
               {initialOrders.length}
             </dd>
           </div>
           <div>
             <dt className="text-xs text-muted">Sedang Berjalan</dt>
-            <dd className="mt-1 font-display text-2xl font-bold text-forest tabular-nums">
+            <dd className="mt-1 font-display text-2xl font-semibold text-forest tabular-nums">
               {activeOrderCount}
             </dd>
           </div>
@@ -200,18 +202,18 @@ export function AccountView({ initialUser, initialOrders = [] }) {
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
         <section className="rounded-2xl border border-subtle bg-surface p-6 sm:p-7 lg:col-span-7">
-          <h2 className="font-display text-xl font-bold text-ink">
+          <h2 className="font-display text-xl font-semibold text-ink">
             Profil &amp; Alamat Pengiriman Default
           </h2>
           <p className="mt-1 text-sm text-muted">
-            Data ini akan terisi otomatis saat kamu membuka halaman Checkout,
-            namun tetap bisa diubah untuk pesanan tertentu.
+            Data ini terisi otomatis saat checkout dan tetap bisa diubah per
+            pesanan.
           </p>
 
           {profileErr && (
             <div
               role="alert"
-              className="mt-4 rounded-xl border border-chili bg-canvas px-4 py-3 text-sm font-medium text-chili-hover"
+              className="mt-4 rounded-xl border border-chili/50 bg-[var(--tint-chili-soft)] px-4 py-3 text-sm font-medium text-chili-hover"
             >
               {profileErr}
             </div>
@@ -226,7 +228,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
             <div>
               <label
                 htmlFor="profile-email"
-                className="block text-sm font-semibold text-ink"
+                className="block text-xs font-medium text-muted"
               >
                 Email Akun
               </label>
@@ -235,14 +237,14 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                 type="email"
                 disabled
                 value={initialUser?.email || ""}
-                className="mt-1.5 min-h-11 w-full rounded-lg border border-subtle bg-sand px-3.5 text-sm text-muted cursor-not-allowed"
+                className="mt-1.5 min-h-11 w-full cursor-not-allowed rounded-lg border border-subtle bg-sand px-3.5 text-sm text-muted"
               />
             </div>
 
             <div>
               <label
                 htmlFor="profile-name"
-                className="block text-sm font-semibold text-ink"
+                className="block text-xs font-medium text-muted"
               >
                 Nama Lengkap *
               </label>
@@ -253,14 +255,14 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Nama penerima utama"
-                className="mt-1.5 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-control/55 bg-canvas px-3.5 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
               />
             </div>
 
             <div>
               <label
                 htmlFor="profile-wa"
-                className="block text-sm font-semibold text-ink"
+                className="block text-xs font-medium text-muted"
               >
                 Nomor HP / WhatsApp *
               </label>
@@ -271,14 +273,14 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
                 placeholder="08xxxxxxxxxx"
-                className="mt-1.5 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+                className="mt-1.5 min-h-11 w-full rounded-lg border border-control/55 bg-canvas px-3.5 text-sm text-ink tabular-nums placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
               />
             </div>
 
             <div>
               <label
                 htmlFor="profile-address"
-                className="block text-sm font-semibold text-ink"
+                className="block text-xs font-medium text-muted"
               >
                 Alamat Lengkap / Titik COD Default
               </label>
@@ -288,7 +290,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                 value={defaultAddress}
                 onChange={(e) => setDefaultAddress(e.target.value)}
                 placeholder="Tulis alamat lengkap pengiriman atau titik temu COD area Purwokerto"
-                className="mt-1.5 w-full rounded-lg border border-control bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-muted"
+                className="mt-1.5 w-full rounded-lg border border-control/55 bg-canvas px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
               />
             </div>
 
@@ -296,7 +298,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
               type="submit"
               disabled={savingProfile}
               {...pressProps}
-              className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
+              className="min-h-11 rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-chili-hover disabled:opacity-60"
             >
               {savingProfile ? "Menyimpan..." : "Simpan Perubahan Profil"}
             </motion.button>
@@ -305,18 +307,17 @@ export function AccountView({ initialUser, initialOrders = [] }) {
 
         <div className="space-y-6 lg:col-span-5">
           <section className="rounded-2xl border border-subtle bg-surface p-6">
-            <h2 className="font-display text-xl font-bold text-ink">
+            <h2 className="font-display text-xl font-semibold text-ink">
               Ganti Kata Sandi
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Masukkan kata sandi saat ini untuk verifikasi keamanan sebelum
-              mengubah kata sandi baru.
+              Masukkan kata sandi saat ini sebelum mengatur kata sandi baru.
             </p>
 
             {passErr && (
               <div
                 role="alert"
-                className="mt-3 rounded-xl border border-chili bg-canvas px-3.5 py-2.5 text-xs font-medium text-chili-hover"
+                className="mt-3 rounded-xl border border-chili/50 bg-[var(--tint-chili-soft)] px-3.5 py-2.5 text-xs font-medium text-chili-hover"
               >
                 {passErr}
               </div>
@@ -331,7 +332,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
               <div>
                 <label
                   htmlFor="pass-current"
-                  className="block text-xs font-semibold text-ink"
+                  className="block text-xs font-medium text-muted"
                 >
                   Kata Sandi Saat Ini
                 </label>
@@ -342,13 +343,13 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                   autoComplete="current-password"
                   value={currentPassword}
                   onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-control/55 bg-canvas px-3.5 text-sm text-ink focus:border-ink focus:outline-none transition-colors"
                 />
               </div>
               <div>
                 <label
                   htmlFor="pass-new"
-                  className="block text-xs font-semibold text-ink"
+                  className="block text-xs font-medium text-muted"
                 >
                   Kata Sandi Baru (min. 6 karakter)
                 </label>
@@ -360,13 +361,13 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                   autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-control/55 bg-canvas px-3.5 text-sm text-ink focus:border-ink focus:outline-none transition-colors"
                 />
               </div>
               <div>
                 <label
                   htmlFor="pass-confirm"
-                  className="block text-xs font-semibold text-ink"
+                  className="block text-xs font-medium text-muted"
                 >
                   Konfirmasi Kata Sandi Baru
                 </label>
@@ -378,14 +379,14 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                   autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="mt-1 min-h-11 w-full rounded-lg border border-control bg-canvas px-3.5 text-sm text-ink"
+                  className="mt-1 min-h-11 w-full rounded-lg border border-control/55 bg-canvas px-3.5 text-sm text-ink focus:border-ink focus:outline-none transition-colors"
                 />
               </div>
               <motion.button
                 type="submit"
                 disabled={savingPass}
                 {...pressProps}
-                className="min-h-11 w-full rounded-full border border-control bg-canvas px-5 py-2.5 text-sm font-semibold text-ink hover:bg-sand transition-colors disabled:opacity-60"
+                className="min-h-11 w-full rounded-full border border-subtle bg-sand px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-control disabled:opacity-60"
               >
                 {savingPass ? "Memperbarui..." : "Perbarui Kata Sandi"}
               </motion.button>
@@ -394,7 +395,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
 
           <section className="rounded-2xl border border-subtle bg-surface p-6">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-bold text-ink">
+              <h2 className="font-display text-lg font-semibold text-ink">
                 Pesanan Terbaru
               </h2>
               <Link
@@ -407,7 +408,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
 
             {recentOrders.length === 0 ? (
               <div className="mt-3 rounded-xl border border-subtle bg-canvas p-4 text-xs text-muted">
-                Belum ada pesanan yang tercatat di akun ini.{" "}
+                Belum ada pesanan di akun ini.{" "}
                 <Link
                   href="/katalog"
                   className="font-semibold text-chili hover:underline"
@@ -428,7 +429,7 @@ export function AccountView({ initialUser, initialOrders = [] }) {
                         href={`/cek-pesanan?code=${encodeURIComponent(
                           ord.order_code
                         )}&wa=${encodeURIComponent(ord.customer_whatsapp)}`}
-                        className="block rounded-xl border border-subtle bg-canvas p-3 hover:border-ink transition-colors"
+                        className="block rounded-xl border border-subtle bg-canvas p-3 transition-colors hover:border-control"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-bold text-ink tabular-nums">

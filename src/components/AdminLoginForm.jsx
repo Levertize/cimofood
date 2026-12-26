@@ -8,6 +8,7 @@ export function AdminLoginForm({ isPreviewMode }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -36,35 +37,31 @@ export function AdminLoginForm({ isPreviewMode }) {
 
   return (
     <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-12">
-      <div className="rounded-2xl border border-subtle bg-surface p-6 sm:p-8 space-y-6">
-        <div>
-          <Link
-            href="/"
-            className="text-xs font-semibold text-muted hover:text-ink underline-offset-4 hover:underline"
-          >
-            Kembali ke Beranda CimoFood
-          </Link>
-          <h1 className="mt-3 font-display text-3xl font-bold text-ink">
+      <div className="space-y-6 rounded-2xl border border-subtle bg-surface p-7 sm:p-9">
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-forest">
+            Portal Pengelola · CimoFood
+          </p>
+          <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] text-ink">
             Masuk Dasbor Admin
           </h1>
-          <p className="mt-1.5 text-sm text-muted">
-            Khusus pengelola CimoFood untuk pantau pesanan pending, ubah status
-            ke selesai dan riwayat, atur stok, serta rekap penjualan.
+          <p className="text-sm text-muted">
+            Kelola antrean pesanan, stok produk, dan rekap penjualan.
           </p>
         </div>
 
         {isPreviewMode && (
-          <div className="rounded-xl border border-amber-bg bg-sand p-4 text-xs leading-relaxed text-ink">
-            <strong>Mode Preview Lokal:</strong> Supabase belum disambungkan di{" "}
-            <code>.env.local</code>. Klik tombol masuk di bawah untuk menguji
-            dasbor dengan penyimpanan lokal sementara.
+          <div className="rounded-xl border border-amber-bg/40 bg-sand p-3.5 text-xs leading-relaxed text-ink">
+            <strong>Mode Preview Lokal:</strong> Supabase belum tersambung di{" "}
+            <code>.env.local</code>. Klik tombol di bawah untuk menguji dasbor
+            dengan penyimpanan sementara.
           </div>
         )}
 
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-chili bg-canvas p-3 text-sm font-medium text-chili-hover"
+            className="rounded-lg border border-chili/50 bg-[var(--tint-chili-soft)] px-3.5 py-2.5 text-xs font-medium text-chili-hover"
           >
             {error}
           </div>
@@ -76,7 +73,7 @@ export function AdminLoginForm({ isPreviewMode }) {
               <div>
                 <label
                   htmlFor="admin-email"
-                  className="block text-sm font-semibold text-ink"
+                  className="block text-xs font-medium text-muted"
                 >
                   Email Admin
                 </label>
@@ -84,28 +81,39 @@ export function AdminLoginForm({ isPreviewMode }) {
                   id="admin-email"
                   type="email"
                   required
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@email.com"
-                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
+                  className="mt-1.5 min-h-11 w-full rounded-lg border border-control/55 bg-canvas px-3.5 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
                 />
               </div>
               <div>
                 <label
                   htmlFor="admin-password"
-                  className="block text-sm font-semibold text-ink"
+                  className="block text-xs font-medium text-muted"
                 >
                   Kata Sandi
                 </label>
-                <input
-                  id="admin-password"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Masukkan kata sandi"
-                  className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3.5 text-sm text-ink placeholder:text-muted"
-                />
+                <div className="relative mt-1.5">
+                  <input
+                    id="admin-password"
+                    type={showPassword ? "text" : "password"}
+                    required
+                    autoComplete="current-password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Masukkan kata sandi"
+                    className="min-h-11 w-full rounded-lg border border-control/55 bg-canvas pl-3.5 pr-24 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-forest hover:underline"
+                  >
+                    {showPassword ? "Sembunyikan" : "Tampilkan"}
+                  </button>
+                </div>
               </div>
             </>
           )}
@@ -113,7 +121,7 @@ export function AdminLoginForm({ isPreviewMode }) {
           <button
             type="submit"
             disabled={loading}
-            className="min-h-11 w-full rounded-full bg-chili px-5 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover disabled:opacity-60"
+            className="mt-1 min-h-11 w-full rounded-full bg-forest px-5 py-3 text-sm font-semibold text-white transition-opacity hover:opacity-95 disabled:opacity-60"
           >
             {loading
               ? "Memproses..."
@@ -122,6 +130,29 @@ export function AdminLoginForm({ isPreviewMode }) {
               : "Masuk Dasbor"}
           </button>
         </form>
+
+        <div className="border-t border-subtle pt-4">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted transition-colors hover:text-ink"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 16 16"
+              fill="none"
+              className="h-3.5 w-3.5"
+            >
+              <path
+                d="M10 3.5L5.5 8L10 12.5"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            Kembali ke Beranda
+          </Link>
+        </div>
       </div>
     </div>
   );

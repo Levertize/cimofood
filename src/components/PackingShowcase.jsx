@@ -50,9 +50,9 @@ export function PackingShowcase() {
 
   const rawProgress = useMotionValue(SOP_BEATS[0].targetP);
   const smoothP = useSpring(rawProgress, {
-    stiffness: 190,
-    damping: 30,
-    mass: 0.36,
+    stiffness: 240,
+    damping: 32,
+    mass: 0.3,
     restDelta: 0.001,
   });
 
@@ -203,7 +203,7 @@ export function PackingShowcase() {
       ref={trackRef}
       aria-labelledby="sop-heading"
       className={`bg-canvas ${
-        isDesktopLg && !reduceMotion ? "relative lg:h-[155svh]" : "relative"
+        isDesktopLg && !reduceMotion ? "relative lg:h-[140svh]" : "relative"
       }`}
     >
       <div
@@ -738,7 +738,7 @@ export function PackingShowcase() {
                           x="240"
                           y="207"
                           textAnchor="middle"
-                          fontFamily="Georgia, serif"
+                          fontFamily="var(--font-fraunces), Georgia, serif"
                           fontSize="13.5"
                           fontWeight="700"
                           letterSpacing="0.8"
@@ -903,53 +903,40 @@ export function PackingShowcase() {
                           style={{ pathLength: l4ViewfinderDraw }}
                         />
                       </motion.g>
+                    </svg>
+                  </motion.div>
+                </div>
 
-                      {/* Layer 04: Ready-to-ship photo proof verification stamp */}
-                      <motion.g
-                        style={{
-                          opacity: l4StampOpacity,
-                          scale: reduceMotion ? 1 : l4StampScale,
-                          transformOrigin: "320px 282px",
-                        }}
+                {/* Dedicated bottom status strip so Tab 04 badge never collides with artwork */}
+                <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 border-t border-subtle bg-sand/35 px-4 py-2.5 sm:px-5">
+                  <span className="text-xs font-medium text-muted tabular-nums">
+                    SOP 4 Lapis · Biaya packing Rp2.000/pesanan
+                  </span>
+                  <motion.div
+                    style={{
+                      opacity: l4StampOpacity,
+                      scale: reduceMotion ? 1 : l4StampScale,
+                    }}
+                    className="inline-flex items-center gap-2 rounded-full bg-forest px-3.5 py-1 text-[11px] font-bold tracking-[0.06em] text-white"
+                  >
+                    <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-white/20">
+                      <svg
+                        viewBox="0 0 16 16"
+                        className="h-3 w-3"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.3"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
                       >
-                        <rect
-                          x="226"
-                          y="265"
-                          width="188"
-                          height="34"
-                          rx="17"
-                          fill="#1F4E3D"
-                        />
-                        <circle
-                          cx="246"
-                          cy="282"
-                          r="8.5"
-                          fill="#FFFFFF"
-                          fillOpacity="0.18"
-                        />
                         <motion.path
-                          d="M242.4 282.3 L245 284.8 L250.2 279.4"
-                          fill="none"
-                          stroke="#FFFFFF"
-                          strokeWidth="1.9"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
+                          d="M3.5 8.5l3 3 6-7"
                           style={{ pathLength: l4CheckDraw }}
                         />
-                        <text
-                          x="332"
-                          y="285.5"
-                          textAnchor="middle"
-                          fontFamily="sans-serif"
-                          fontSize="9.5"
-                          fontWeight="700"
-                          letterSpacing="0.7"
-                          fill="#FFFFFF"
-                        >
-                          SIAP KIRIM · FOTO BUKTI
-                        </text>
-                      </motion.g>
-                    </svg>
+                      </svg>
+                    </span>
+                    <span>SIAP KIRIM · FOTO BUKTI</span>
                   </motion.div>
                 </div>
               </div>

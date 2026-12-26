@@ -11,33 +11,30 @@ import {
 } from "motion/react";
 import { formatRupiah } from "@/lib/pricing";
 import {
-  BLUR,
   SPRING,
-  TRANSITION,
+  EASE,
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
-import { SectionReveal } from "./motion/MotionPrimitives";
-import { SectionBackdrop } from "./motion/SectionBackdrop";
 import { VarianShowcase } from "./VarianShowcase";
 import { PackingShowcase } from "./PackingShowcase";
 import { OrderFlowStage } from "./OrderFlowStage";
 
 const RESELLER_POINTS = [
   {
-    title: "Tanpa minimal order",
+    title: "Tanpa Minimal Order",
     detail:
-      "Cocok untuk reseller maupun dropshipper yang baru mulai menawarkan Cimoring di sekitar kampus atau kantor.",
+      "Mulai jualan dari jumlah kecil sesuai kebutuhan pasar di sekitar kampus atau kantor.",
   },
   {
-    title: "Harga grosir khusus",
+    title: "Harga Grosir & Bal 2 kg",
     detail:
-      "Tersedia skema harga reseller serta pilihan kemasan besar bal 2 kg untuk stok jual kembali.",
+      "Tersedia skema harga reseller serta kemasan bal 2 kg dengan margin usaha lebih lega.",
   },
   {
-    title: "Dibantu pengemasan aman",
+    title: "Pengemasan SOP 4 Lapis",
     detail:
-      "Pengiriman jarak jauh tetap dikemas sesuai SOP 4 lapis oleh tim CimoFood agar keripik tiba utuh.",
+      "Paket dropship dikirim aman dengan foto bukti sebelum kirim agar keripik tiba utuh.",
   },
 ];
 
@@ -45,7 +42,6 @@ const MotionLink = motion.create(Link);
 
 export function LandingExperience({ products, settings }) {
   const heroRef = useRef(null);
-  const closingRef = useRef(null);
   const reduceMotion = useSafeReducedMotion();
 
   const hampersProduct = products.find((p) => p.category === "hampers");
@@ -96,13 +92,13 @@ export function LandingExperience({ products, settings }) {
 
   const pressProps = getPressProps(reduceMotion);
 
-  const heroItemMotion = (delay) =>
+  const heroEnter = (delay) =>
     reduceMotion
       ? {}
       : {
-          initial: { opacity: 0, y: 12, filter: BLUR.icon },
-          animate: { opacity: 1, y: 0, filter: "blur(0px)" },
-          transition: { ...TRANSITION.reveal, delay },
+          initial: { y: 6 },
+          animate: { y: 0 },
+          transition: { duration: 0.24, ease: EASE.out, delay },
         };
 
   return (
@@ -113,29 +109,32 @@ export function LandingExperience({ products, settings }) {
           aria-labelledby="hero-heading"
           className="relative overflow-hidden bg-canvas"
         >
-          <SectionBackdrop targetRef={heroRef} variant="hero" />
-          <div className="relative z-10 mx-auto w-full max-w-6xl px-4 py-10 sm:px-6 sm:py-12 lg:py-14">
-            <div className="grid items-center gap-8 md:grid-cols-12 lg:gap-14">
+          <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:py-14">
+            <div className="grid items-center gap-6 md:grid-cols-12 lg:gap-12">
               <div className="md:col-span-6 lg:col-span-7">
                 <h1
                   id="hero-heading"
-                  className="max-w-xl font-display text-3xl font-bold leading-[1.08] tracking-[-0.02em] text-ink text-balance sm:text-4xl lg:text-[3.4rem]"
+                  className="max-w-xl font-display text-[2rem] font-bold leading-[1.08] tracking-[-0.02em] text-ink text-balance sm:text-4xl lg:text-[3.35rem]"
                 >
-                  Cimoring Asli Sejak 2017, Dikemas Aman ke Kota Kamu.
+                  Cimoring Asli Sejak 2017,{" "}
+                  <em className="font-semibold italic text-[var(--accent-chili-text)]">
+                    Dikemas Aman
+                  </em>{" "}
+                  ke Kota Kamu.
                 </h1>
 
                 <motion.p
-                  {...heroItemMotion(0.06)}
-                  className="mt-5 max-w-md text-base leading-relaxed text-muted sm:text-lg"
+                  {...heroEnter(0.04)}
+                  className="mt-4 max-w-lg text-sm leading-relaxed text-muted sm:mt-5 sm:text-base lg:text-lg"
                 >
-                  Pesan langsung dari rumah produksi, lihat sisa stok real-time
-                  di website, lalu pilih COD Purwokerto atau kirim luar kota via
-                  Shopee.
+                  Keripik aci renyah langsung dari rumah produksi Purwokerto.
+                  Lihat sisa stok real-time, lalu pilih COD area dekat atau
+                  kirim luar kota via Shopee.
                 </motion.p>
 
                 <motion.div
-                  {...heroItemMotion(0.12)}
-                  className="mt-7 flex flex-wrap items-center gap-3"
+                  {...heroEnter(0.08)}
+                  className="mt-5 flex flex-wrap items-center gap-3 sm:mt-6"
                 >
                   <MotionLink
                     href="/katalog"
@@ -158,31 +157,29 @@ export function LandingExperience({ products, settings }) {
                   <MotionLink
                     href="/cek-pesanan"
                     {...pressProps}
-                    className="min-h-11 inline-flex items-center rounded-full border border-control bg-surface px-5 py-3 text-sm font-semibold text-ink hover:bg-sand transition-colors"
+                    className="min-h-11 inline-flex items-center rounded-full border border-subtle bg-surface px-5 py-3 text-sm font-semibold text-ink hover:border-control hover:bg-sand transition-colors"
                   >
                     Cek Status &amp; Resi
                   </MotionLink>
                 </motion.div>
 
-                <motion.p
-                  {...heroItemMotion(0.16)}
-                  className="mt-4 max-w-md text-sm leading-relaxed text-muted"
-                >
-                  Sisa stok tiap ukuran tampil langsung di katalog dan langsung
-                  diamankan saat checkout. Bayar via QRIS atau COD.
-                </motion.p>
-
                 <motion.dl
-                  {...heroItemMotion(0.2)}
-                  className="mt-8 grid max-w-lg grid-cols-3 gap-4 border-t border-subtle pt-5"
+                  {...heroEnter(0.12)}
+                  className="mt-6 grid max-w-lg grid-cols-3 gap-3 border-t border-subtle pt-4 sm:mt-7 sm:gap-5 sm:pt-5"
                 >
                   {heroFacts.map((fact, idx) => (
                     <div
                       key={fact.label}
-                      className={idx === 0 ? "" : "border-l border-subtle pl-4"}
+                      className={
+                        idx === 0 ? "" : "border-l border-subtle pl-3 sm:pl-5"
+                      }
                     >
                       <dt className="text-xs text-muted">{fact.label}</dt>
-                      <dd className="mt-1 text-sm font-semibold leading-snug text-ink">
+                      <dd
+                        className={`mt-1 text-xs font-semibold leading-snug sm:text-sm ${
+                          idx === 0 ? "text-forest" : "text-ink"
+                        }`}
+                      >
                         {fact.value}
                       </dd>
                     </div>
@@ -191,7 +188,7 @@ export function LandingExperience({ products, settings }) {
               </div>
 
               <div className="md:col-span-6 lg:col-span-5">
-                <div className="relative aspect-[4/3] overflow-hidden rounded-2xl bg-sand md:aspect-[5/6] lg:aspect-[4/5]">
+                <figure className="product-photo-frame relative aspect-[16/11] overflow-hidden rounded-2xl border border-subtle bg-sand sm:aspect-[4/3] md:aspect-[5/6] lg:aspect-[4/5]">
                   <motion.img
                     src="/images/hero-cimoring.jpg"
                     alt="Foto studio keripik Cimoring dalam kemasan standing pouch"
@@ -205,7 +202,10 @@ export function LandingExperience({ products, settings }) {
                     }
                     className="h-full w-full object-cover object-[68%_50%]"
                   />
-                </div>
+                  <figcaption className="pointer-events-none absolute bottom-3 left-3 rounded-full border border-subtle bg-surface/90 px-3.5 py-1.5 text-xs font-semibold text-ink backdrop-blur-[2px]">
+                    Produksi Mandiri · Purwokerto
+                  </figcaption>
+                </figure>
               </div>
             </div>
           </div>
@@ -218,14 +218,18 @@ export function LandingExperience({ products, settings }) {
         <OrderFlowStage />
 
         <section
-          ref={closingRef}
           aria-label="Reseller dan paket hampers Cimoring"
           className="relative overflow-hidden bg-canvas py-12 sm:py-14 lg:py-16"
         >
-          <SectionBackdrop targetRef={closingRef} variant="closing" />
-          <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <div className="grid items-stretch gap-8 md:grid-cols-12 lg:gap-12">
-              <SectionReveal className="flex flex-col justify-between md:col-span-7">
+              <motion.div
+                initial={reduceMotion ? false : { y: 10 }}
+                whileInView={reduceMotion ? undefined : { y: 0 }}
+                viewport={{ once: true, amount: "some" }}
+                transition={{ duration: 0.28, ease: EASE.out }}
+                className="flex flex-col justify-between md:col-span-7"
+              >
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.06em] text-forest">
                     Kemitraan &amp; Grosir
@@ -234,34 +238,29 @@ export function LandingExperience({ products, settings }) {
                     Ingin Jual Ulang Cimoring di Sekitarmu?
                   </h2>
                   <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted sm:text-base">
-                    UMKM Cimoring melayani reseller dan dropshipper langsung dari
-                    rumah produksi dengan pendampingan pengemasan dari tim
-                    CimoFood.
+                    Cocok untuk mahasiswa, pemilik warung, maupun reseller
+                    camilan yang ingin mengambil langsung dari produksi
+                    Purwokerto.
                   </p>
 
-                  <ol className="mt-6 divide-y divide-subtle border-y border-subtle">
-                    {RESELLER_POINTS.map((point, idx) => (
-                      <li
+                  <div className="mt-7 grid gap-5 sm:grid-cols-3">
+                    {RESELLER_POINTS.map((point) => (
+                      <div
                         key={point.title}
-                        className="flex items-baseline gap-4 py-4"
+                        className="border-t border-subtle pt-4"
                       >
-                        <span className="w-6 shrink-0 text-xs font-semibold text-forest tabular-nums">
-                          {String(idx + 1).padStart(2, "0")}
-                        </span>
-                        <div>
-                          <p className="text-sm font-bold text-ink sm:text-base">
-                            {point.title}
-                          </p>
-                          <p className="mt-1 text-sm leading-relaxed text-muted">
-                            {point.detail}
-                          </p>
-                        </div>
-                      </li>
+                        <h3 className="font-display text-base font-bold leading-snug text-ink">
+                          {point.title}
+                        </h3>
+                        <p className="mt-1.5 text-sm leading-relaxed text-muted">
+                          {point.detail}
+                        </p>
+                      </div>
                     ))}
-                  </ol>
+                  </div>
                 </div>
 
-                <div className="mt-7 flex flex-wrap items-center gap-3">
+                <div className="mt-8 flex flex-wrap items-center gap-3">
                   <MotionLink
                     href="/katalog"
                     {...pressProps}
@@ -281,13 +280,16 @@ export function LandingExperience({ products, settings }) {
                     </svg>
                   </MotionLink>
                 </div>
-              </SectionReveal>
+              </motion.div>
 
-              <SectionReveal
-                delay={0.08}
+              <motion.article
+                initial={reduceMotion ? false : { y: 10 }}
+                whileInView={reduceMotion ? undefined : { y: 0 }}
+                viewport={{ once: true, amount: "some" }}
+                transition={{ duration: 0.28, ease: EASE.out, delay: 0.04 }}
                 className="group flex flex-col overflow-hidden rounded-2xl border border-subtle bg-sand md:col-span-5"
               >
-                <div className="aspect-[4/3] w-full overflow-hidden bg-surface">
+                <div className="product-photo-frame aspect-[4/3] w-full overflow-hidden bg-surface">
                   <img
                     src={
                       hampersProduct?.image_url ||
@@ -306,11 +308,11 @@ export function LandingExperience({ products, settings }) {
                       Oleh-Oleh &amp; Hantaran
                     </p>
                     <h2 className="mt-1.5 font-display text-2xl font-bold leading-snug text-ink">
-                      {hampersProduct?.name || "Paket Hampers & Oleh-Oleh"}
+                      {hampersProduct?.name || "Paket Hampers Cimoring"}
                     </h2>
                     <p className="mt-2 text-sm leading-relaxed text-muted">
                       {hampersProduct?.description ||
-                        "Bundling pilihan varian rasa dengan kemasan rapi untuk hadiah, tamu kampus, atau hantaran musim liburan."}
+                        "Kemasan hampers rapi berisi pilihan rasa favorit khas Purwokerto untuk bingkisan keluarga atau rekan kerja."}
                     </p>
                   </div>
 
@@ -331,7 +333,7 @@ export function LandingExperience({ products, settings }) {
                               : "Stok habis"}
                           </span>
                         </span>
-                        <span className="text-lg font-bold text-ink tabular-nums">
+                        <span className="font-display text-xl font-bold text-ink tabular-nums">
                           {formatRupiah(hampersVariant.sell_price)}
                         </span>
                       </div>
@@ -339,13 +341,13 @@ export function LandingExperience({ products, settings }) {
                     <MotionLink
                       href="/katalog?kategori=hampers"
                       {...pressProps}
-                      className="min-h-11 inline-flex w-full items-center justify-center rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors sm:w-auto"
+                      className="min-h-11 inline-flex w-full items-center justify-center rounded-full bg-chili px-6 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
                     >
                       Pesan Paket Hampers
                     </MotionLink>
                   </div>
                 </div>
-              </SectionReveal>
+              </motion.article>
             </div>
           </div>
         </section>

@@ -2,11 +2,7 @@
 
 import { motion } from "motion/react";
 import { getOrderFlowStepIndex } from "@/lib/constants";
-import {
-  EASE,
-  SPRING,
-  useSafeReducedMotion,
-} from "@/lib/motion-tokens";
+import { EASE, SPRING, useSafeReducedMotion } from "@/lib/motion-tokens";
 
 function UnpaidQrisSvg({ reached, reduceMotion }) {
   const draw = (delay) =>
@@ -22,47 +18,47 @@ function UnpaidQrisSvg({ reached, reduceMotion }) {
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-6 w-6"
+      className="h-5 w-5 sm:h-[22px] sm:w-[22px]"
       aria-hidden="true"
       focusable="false"
     >
       <motion.rect
-        x="7"
-        y="7"
-        width="8"
-        height="8"
-        rx="1.5"
+        x="6.5"
+        y="6.5"
+        width="8.5"
+        height="8.5"
+        rx="1.6"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.8"
         {...draw(0.05)}
       />
       <motion.rect
         x="21"
-        y="7"
-        width="8"
-        height="8"
-        rx="1.5"
+        y="6.5"
+        width="8.5"
+        height="8.5"
+        rx="1.6"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.8"
         {...draw(0.12)}
       />
       <motion.rect
-        x="7"
+        x="6.5"
         y="21"
-        width="8"
-        height="8"
-        rx="1.5"
+        width="8.5"
+        height="8.5"
+        rx="1.6"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.8"
         {...draw(0.18)}
       />
-      <rect x="9.7" y="9.7" width="2.6" height="2.6" fill="currentColor" />
-      <rect x="23.7" y="9.7" width="2.6" height="2.6" fill="currentColor" />
-      <rect x="9.7" y="23.7" width="2.6" height="2.6" fill="currentColor" />
+      <rect x="9.5" y="9.5" width="2.5" height="2.5" fill="currentColor" />
+      <rect x="24" y="9.5" width="2.5" height="2.5" fill="currentColor" />
+      <rect x="9.5" y="24" width="2.5" height="2.5" fill="currentColor" />
       <motion.path
-        d="M21 21h3v3h-3zM26 21h3v2M21 27h3M26 26h3v3h-3"
+        d="M21 21h3.2v3.2H21zM26.5 21h3v2.2M21 27.2h3.2M26.5 26.2h3v3.3h-3"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.8"
         strokeLinecap="round"
         strokeLinejoin="round"
         {...draw(0.24)}
@@ -85,21 +81,21 @@ function VerifyPaymentSvg({ reached, reduceMotion }) {
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-6 w-6"
+      className="h-5 w-5 sm:h-[22px] sm:w-[22px]"
       aria-hidden="true"
       focusable="false"
     >
       <motion.path
-        d="M18 5.5 28 9.2v8.2c0 6.2-4.1 10.7-10 13.1-5.9-2.4-10-6.9-10-13.1V9.2L18 5.5Z"
+        d="M18 5.2 28.2 9v8.4c0 6.3-4.2 10.9-10.2 13.4C12 28.3 7.8 23.7 7.8 17.4V9L18 5.2Z"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.8"
         strokeLinejoin="round"
         {...draw(0.08)}
       />
       <motion.path
-        d="M13.5 18.2 16.7 21.4 23 14.8"
+        d="M13.4 18.2 16.7 21.5 23.1 14.8"
         stroke="currentColor"
-        strokeWidth="2"
+        strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
         {...draw(0.24)}
@@ -122,28 +118,28 @@ function PackingBoxSvg({ reached, reduceMotion }) {
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-6 w-6"
+      className="h-5 w-5 sm:h-[22px] sm:w-[22px]"
       aria-hidden="true"
       focusable="false"
     >
       <motion.path
-        d="M18 6.5 29 12.2v11.6L18 29.5 7 23.8V12.2L18 6.5Z"
+        d="M18 6.2 29.2 12v12L18 29.8 6.8 24V12L18 6.2Z"
         stroke="currentColor"
-        strokeWidth="1.75"
+        strokeWidth="1.8"
         strokeLinejoin="round"
         {...draw(0.08)}
       />
       <motion.path
-        d="M7 12.2 18 18l11-5.8M18 18v11.5"
+        d="M6.8 12 18 18l11.2-6M18 18v11.8"
         stroke="currentColor"
-        strokeWidth="1.7"
+        strokeWidth="1.75"
         strokeLinejoin="round"
         {...draw(0.2)}
       />
       <motion.path
-        d="M12.5 9.3 23.5 15.1"
+        d="M12.4 9.1 23.6 15"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="1.65"
         strokeLinecap="round"
         {...draw(0.28)}
       />
@@ -151,7 +147,7 @@ function PackingBoxSvg({ reached, reduceMotion }) {
   );
 }
 
-function DeliveryTruckSvg({ reached, active, reduceMotion }) {
+function DeliveryTruckSvg({ reached, filled, reduceMotion }) {
   const draw = (delay) =>
     reduceMotion || !reached
       ? {}
@@ -165,7 +161,7 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-6 w-6"
+      className="h-5 w-5 sm:h-[22px] sm:w-[22px]"
       aria-hidden="true"
       focusable="false"
     >
@@ -175,38 +171,38 @@ function DeliveryTruckSvg({ reached, active, reduceMotion }) {
         transition={{ duration: 0.5, delay: 0.16, ease: EASE.out }}
       >
         <path
-          d="M7 11.5h13.5v12H7a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 7 11.5Z"
+          d="M7 11.2h13.5v12.3H7a1.5 1.5 0 0 1-1.5-1.5v-9.3A1.5 1.5 0 0 1 7 11.2Z"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.8"
           strokeLinejoin="round"
         />
         <path
-          d="M20.5 15h5.2l3.8 4.2v4.3h-9V15Z"
+          d="M20.5 14.8h5.3l3.7 4.2v4.5h-9v-8.7Z"
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.8"
           strokeLinejoin="round"
         />
         <circle
           cx="11.5"
           cy="25"
           r="2.5"
-          fill={active ? "var(--brand-forest)" : "var(--bg-surface)"}
+          fill={filled ? "var(--brand-forest)" : "var(--bg-surface)"}
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.8"
         />
         <circle
           cx="25"
           cy="25"
           r="2.5"
-          fill={active ? "var(--brand-forest)" : "var(--bg-surface)"}
+          fill={filled ? "var(--brand-forest)" : "var(--bg-surface)"}
           stroke="currentColor"
-          strokeWidth="1.75"
+          strokeWidth="1.8"
         />
       </motion.g>
       <motion.path
-        d="M3.5 15.5h2M2.5 19h3"
+        d="M3.2 15.4h2.1M2.4 19h3"
         stroke="currentColor"
-        strokeWidth="1.6"
+        strokeWidth="1.65"
         strokeLinecap="round"
         {...draw(0.28)}
       />
@@ -219,14 +215,14 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-6 w-6"
+      className="h-5 w-5 sm:h-[22px] sm:w-[22px]"
       aria-hidden="true"
       focusable="false"
     >
       <motion.path
-        d="M18 5.5 21 8l3.9-.3 1.4 3.6 3.5 1.6-.6 3.8 2.3 3.1-2.3 3.1.6 3.8-3.5 1.6-1.4 3.6-3.9-.3-3 2.5-3-2.5-3.9.3-1.4-3.6-3.5-1.6.6-3.8-2.3-3.1 2.3-3.1-.6-3.8 3.5-1.6 1.4-3.6L15 8l3-2.5Z"
+        d="M18 5.4 21 7.9l3.9-.3 1.4 3.6 3.5 1.6-.6 3.8 2.3 3.1-2.3 3.1.6 3.8-3.5 1.6-1.4 3.6-3.9-.3-3 2.5-3-2.5-3.9.3-1.4-3.6-3.5-1.6.6-3.8-2.3-3.1 2.3-3.1-.6-3.8 3.5-1.6 1.4-3.6L15 7.9l3-2.5Z"
         stroke="currentColor"
-        strokeWidth="1.65"
+        strokeWidth="1.7"
         strokeLinejoin="round"
         initial={reduceMotion || !reached ? false : { scale: 0.85, opacity: 0.4 }}
         animate={{ scale: 1, opacity: 1 }}
@@ -246,12 +242,12 @@ function CompletedSealSvg({ reached, active, reduceMotion }) {
       {active && !reduceMotion && (
         <motion.g
           initial={{ scale: 0.6, opacity: 0 }}
-          animate={{ scale: [0.7, 1.08, 1], opacity: [0, 1, 0.7] }}
+          animate={{ scale: [0.7, 1.08, 1], opacity: [0, 1, 0.75] }}
           transition={{ duration: 0.6, delay: 0.45, ease: EASE.out }}
           style={{ transformOrigin: "18px 18px" }}
         >
           <path
-            d="M18 1.6v1.6M33.2 18h-1.6M4.4 18H2.8M29 7l-1.1 1.1M7 7l1.1 1.1"
+            d="M18 1.5v1.6M33.3 18h-1.6M4.3 18H2.7M29 7l-1.1 1.1M7 7l1.1 1.1"
             stroke="currentColor"
             strokeWidth="1.5"
             strokeLinecap="round"
@@ -267,7 +263,7 @@ function CancelledReceiptSvg({ reduceMotion }) {
     <svg
       viewBox="0 0 36 36"
       fill="none"
-      className="h-7 w-7"
+      className="h-6 w-6"
       aria-hidden="true"
       focusable="false"
     >
@@ -306,13 +302,15 @@ export function OrderProgressTracker({
     return (
       <div
         role="status"
-        className="flex items-start gap-4 rounded-2xl border border-chili/35 bg-[var(--tint-chili-soft)] p-4 sm:p-5"
+        className="flex items-start gap-4 rounded-2xl border border-chili/35 bg-[var(--tint-chili-soft)] p-5"
       >
         <div className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-chili/30 bg-surface text-[var(--accent-chili-text)]">
           <CancelledReceiptSvg reduceMotion={reduceMotion} />
         </div>
-        <div>
-          <p className="text-sm font-bold text-ink">Pesanan Dibatalkan</p>
+        <div className="min-w-0">
+          <p className="font-display text-base font-semibold text-ink">
+            Pesanan Dibatalkan
+          </p>
           <p className="mt-1 text-xs leading-relaxed text-muted sm:text-sm">
             {cancelReason ||
               "Pesanan ini sudah dibatalkan dan stok produk otomatis dikembalikan. Kamu bisa membuat pesanan baru kapan saja lewat halaman Katalog."}
@@ -323,62 +321,55 @@ export function OrderProgressTracker({
   }
 
   const currentIdx = Math.max(0, getOrderFlowStepIndex(status));
-  const progressRatio = currentIdx === 0 ? 0.04 : currentIdx / 4;
+  const progressRatio = currentIdx === 0 ? 0 : currentIdx / 4;
 
   const steps = [
     {
       id: "unpaid",
-      num: "01",
       title: isCodCash ? "Pesanan Masuk" : "Belum Bayar",
       desc: isCodCash
-        ? "COD tunai tercatat & stok dikunci"
-        : "Bayar QRIS & unggah bukti (24 jam)",
+        ? "COD tercatat & stok dikunci"
+        : "Bayar QRIS & unggah bukti 24 jam",
       Icon: UnpaidQrisSvg,
     },
     {
       id: "verify",
-      num: "02",
       title: isCodCash ? "Konfirmasi COD" : "Verifikasi Bayar",
       desc: isCodCash
-        ? "Siap langsung dikemas tanpa QRIS"
-        : "Admin cek foto bukti bayar QRIS",
+        ? "Langsung dikemas tanpa QRIS"
+        : "Admin cek foto bukti bayar",
       Icon: VerifyPaymentSvg,
     },
     {
       id: "packing",
-      num: "03",
       title: "Sedang Dikemas",
-      desc: "SOP 4 lapis & foto bukti packing",
+      desc: "SOP 4 lapis & foto packing",
       Icon: PackingBoxSvg,
     },
     {
       id: "shipping",
-      num: "04",
       title: "Dikirim",
-      desc: isOutOfTown ? "Kirim via ekspedisi Shopee" : "Diantar kurir COD",
+      desc: isOutOfTown ? "Ekspedisi Shopee" : "COD Purwokerto",
       Icon: DeliveryTruckSvg,
     },
     {
       id: "done",
-      num: "05",
       title: "Selesai",
-      desc: "Tiba utuh & diterima pembeli",
+      desc: "Tiba utuh & diterima",
       Icon: CompletedSealSvg,
     },
   ];
 
   const statusHint =
-    currentIdx === 4
-      ? "Tuntas · 5 dari 5"
-      : `Tahap ${currentIdx + 1} dari 5`;
+    currentIdx === 4 ? "Tuntas · 5 dari 5" : `Tahap ${currentIdx + 1} dari 5`;
 
   return (
     <div className="rounded-2xl border border-subtle bg-canvas p-5 sm:p-6">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-[0.06em] text-muted">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">
           Progres Pesanan
         </p>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3 py-0.5 text-[11px] font-bold text-[var(--tint-forest-ink)] tabular-nums">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-subtle bg-sand px-3.5 py-1 text-xs font-semibold text-forest tabular-nums">
           <span
             className="h-1.5 w-1.5 rounded-full bg-forest"
             aria-hidden="true"
@@ -388,30 +379,31 @@ export function OrderProgressTracker({
       </div>
 
       <div className="relative">
+        {/* Desktop horizontal dashed base track + animated solid forest progress */}
         <div
           aria-hidden="true"
-          className="pointer-events-none hidden md:block absolute left-[10%] right-[10%] top-[23px] h-2"
+          className="pointer-events-none hidden md:block absolute left-[10%] right-[10%] top-[23px] h-1"
         >
           <svg
-            viewBox="0 0 800 8"
+            viewBox="0 0 800 4"
             preserveAspectRatio="none"
             className="h-full w-full overflow-visible"
           >
             <line
               x1="0"
-              y1="4"
+              y1="2"
               x2="800"
-              y2="4"
+              y2="2"
               stroke="var(--border-subtle)"
-              strokeWidth="2.5"
+              strokeWidth="2"
               strokeDasharray="6 6"
               strokeLinecap="round"
             />
             <motion.path
-              d="M 0 4 H 800"
+              d="M 0 2 H 800"
               fill="none"
               stroke="var(--brand-forest)"
-              strokeWidth="3"
+              strokeWidth="2.5"
               strokeLinecap="round"
               initial={reduceMotion ? false : { pathLength: 0 }}
               animate={{ pathLength: progressRatio }}
@@ -433,11 +425,14 @@ export function OrderProgressTracker({
                 aria-current={isCurrent ? "step" : undefined}
                 className="relative flex items-start gap-3.5 md:flex-col md:items-center md:text-center"
               >
+                {/* Mobile vertical connector */}
                 {idx < steps.length - 1 && (
                   <span
                     aria-hidden="true"
-                    className={`md:hidden absolute left-[23px] top-[50px] -bottom-3 w-[2px] ${
-                      idx < currentIdx ? "bg-forest" : "bg-subtle"
+                    className={`md:hidden absolute left-[23px] top-[52px] -bottom-3 w-0 border-l-2 ${
+                      idx < currentIdx
+                        ? "border-solid border-forest"
+                        : "border-dashed border-subtle"
                     }`}
                   />
                 )}
@@ -448,19 +443,20 @@ export function OrderProgressTracker({
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{
                       ...SPRING.pop,
-                      delay: reduceMotion ? 0 : idx * 0.08,
+                      delay: reduceMotion ? 0 : idx * 0.07,
                     }}
-                    className={`grid h-12 w-12 place-items-center rounded-full border-2 transition-colors ${
+                    className={`grid h-12 w-12 place-items-center rounded-full transition-colors ${
                       isCurrent
-                        ? "border-forest bg-forest text-white shadow-[0_6px_18px_rgba(31,78,61,0.22)] ring-4 ring-[var(--tint-forest-soft)]"
+                        ? "border-2 border-forest bg-forest text-white ring-4 ring-[var(--tint-forest-soft)]"
                         : reached
-                        ? "border-forest bg-surface text-forest"
-                        : "border-dashed border-control bg-surface text-muted"
+                        ? "border-2 border-forest bg-forest text-white"
+                        : "border border-subtle bg-surface text-muted"
                     }`}
                   >
                     <StepIcon
                       reached={reached}
                       active={isCurrent}
+                      filled={reached}
                       reduceMotion={reduceMotion}
                     />
                   </motion.div>
@@ -471,7 +467,7 @@ export function OrderProgressTracker({
                       animate={{ scale: 1, opacity: 1 }}
                       transition={{
                         ...SPRING.pop,
-                        delay: reduceMotion ? 0 : 0.2 + idx * 0.08,
+                        delay: reduceMotion ? 0 : 0.18 + idx * 0.07,
                       }}
                       className="absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full border-2 border-canvas bg-forest text-white"
                       aria-hidden="true"
@@ -481,7 +477,7 @@ export function OrderProgressTracker({
                         className="h-2.5 w-2.5"
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth="2.2"
+                        strokeWidth="2.3"
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       >
@@ -491,16 +487,9 @@ export function OrderProgressTracker({
                   )}
                 </div>
 
-                <div className="min-w-0 pt-0.5 md:pt-0">
+                <div className="min-w-0 pt-1 md:pt-0.5">
                   <p
-                    className={`text-[10px] font-semibold uppercase tracking-[0.06em] tabular-nums ${
-                      reached ? "text-forest" : "text-muted"
-                    }`}
-                  >
-                    Tahap {step.num}
-                  </p>
-                  <p
-                    className={`mt-0.5 font-display text-sm font-bold leading-snug ${
+                    className={`text-xs font-semibold leading-snug sm:text-[13px] ${
                       reached ? "text-ink" : "text-muted"
                     }`}
                   >

@@ -6,17 +6,16 @@ import {
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import Link from "next/link";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
+import { MotionConfig, motion } from "motion/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
 import { toast } from "sonner";
+import { Drawer } from "vaul";
 import { formatRupiah } from "@/lib/pricing";
 import {
-  EASE,
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
@@ -30,6 +29,20 @@ const CartContext = createContext(null);
 
 function getServerCartSnapshot() {
   return "[]";
+}
+
+function subscribeDesktopQuery(callback) {
+  const mq = window.matchMedia("(min-width: 768px)");
+  mq.addEventListener("change", callback);
+  return () => mq.removeEventListener("change", callback);
+}
+
+function getDesktopSnapshot() {
+  return window.matchMedia("(min-width: 768px)").matches;
+}
+
+function getDesktopServerSnapshot() {
+  return true;
 }
 
 function writeCartStorage(storageKey, nextItems) {
@@ -160,6 +173,12 @@ export function CartProvider({ children }) {
   const storageKey = activeUserId ? `${STORAGE_KEY_PREFIX}${activeUserId}` : null;
   const hydrated = !authLoading;
 
+  const isDesktop = useSyncExternalStore(
+    subscribeDesktopQuery,
+    getDesktopSnapshot,
+    getDesktopServerSnapshot
+  );
+
   useEffect(() => {
     try {
       window.localStorage.removeItem(LEGACY_STORAGE_KEY);
@@ -234,29 +253,6 @@ export function CartProvider({ children }) {
   );
 
   const [cartPulse, setCartPulse] = useState(0);
-  const drawerRef = useRef(null);
-  const lastFocusedRef = useRef(null);
-
-  useEffect(() => {
-    if (!effectiveDrawerOpen) return;
-    lastFocusedRef.current = document.activeElement;
-    const panel = drawerRef.current;
-    const closeBtn = panel?.querySelector("button[data-close-drawer]");
-    closeBtn?.focus();
-
-    function onKeyDown(e) {
-      if (e.key === "Escape") {
-        setDrawerOwnerId(null);
-      }
-    }
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      if (lastFocusedRef.current instanceof HTMLElement) {
-        lastFocusedRef.current.focus();
-      }
-    };
-  }, [effectiveDrawerOpen]);
 
   function addItem(product, variant, qty = 1, options = {}) {
     if (!storageKey) {
@@ -455,119 +451,114 @@ export function CartProvider({ children }) {
       >
         {children}
 
-        <AnimatePresence>
-          {effectiveDrawerOpen && (
-            <div className="fixed inset-0 z-50 flex justify-end">
-              <motion.div
-                key="cart-backdrop"
-                initial={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={reduceMotion ? { opacity: 0 } : { opacity: 0 }}
-                transition={{ duration: reduceMotion ? 0 : 0.2, ease: EASE.out }}
-                className="fixed inset-0 bg-[#121110]/60 backdrop-blur-[1px]"
-                onClick={() => setDrawerOpen(false)}
-                aria-hidden="true"
-              />
-              <motion.aside
-                key="cart-drawer"
-                ref={drawerRef}
-                role="dialog"
-                aria-modal="true"
-                aria-label="Keranjang Belanja CimoFood"
-                initial={reduceMotion ? { opacity: 0 } : { x: "100%" }}
-                animate={reduceMotion ? { opacity: 1 } : { x: 0 }}
-                exit={reduceMotion ? { opacity: 0 } : { x: "100%" }}
-                transition={
-                  reduceMotion
-                    ? { duration: 0 }
-                    : { duration: 0.28, ease: EASE.out }
-                }
-                className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-control bg-surface shadow-2xl"
-              >
-                <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
-                  <h2 className="font-display text-xl font-semibold text-ink tabular-nums">
-                    Keranjang Belanja ({totalCount})
-                  </h2>
+        <Drawer.Root
+          open={effectiveDrawerOpen}
+          onOpenChange={setDrawerOpen}
+          direction={isDesktop ? "right" : "bottom"}
+        >
+          <Drawer.Portal>
+            <Drawer.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px]" />
+            <Drawer.Content
+              className={
+                isDesktop
+                  ? "fixed right-0 top-0 bottom-0 z-50 flex w-full max-w-md flex-col border-l border-subtle bg-surface shadow-2xl outline-none"
+                  : "fixed inset-x-0 bottom-0 z-50 flex max-h-[88dvh] flex-col rounded-t-2xl border-t border-subtle bg-surface shadow-2xl outline-none"
+              }
+            >
+              {!isDesktop && (
+                <div className="flex justify-center pt-3 pb-1">
+                  <Drawer.Handle />
+                </div>
+              )}
+
+              <div className="flex items-center justify-between border-b border-subtle px-5 py-4">
+                <Drawer.Title className="font-display text-xl font-semibold text-ink tabular-nums">
+                  Keranjang Belanja ({totalCount})
+                </Drawer.Title>
+                <Drawer.Description className="sr-only">
+                  Daftar produk Cimoring di keranjang belanja Anda beserta
+                  rincian subtotal dan tombol lanjut ke checkout.
+                </Drawer.Description>
+                <Drawer.Close asChild>
                   <motion.button
                     type="button"
                     data-close-drawer
-                    onClick={() => setDrawerOpen(false)}
                     aria-label="Tutup keranjang"
                     {...pressProps}
-                    className="min-h-11 min-w-11 rounded-md border border-control px-3 text-sm font-medium text-ink hover:bg-sand transition-colors"
+                    className="min-h-11 min-w-11 rounded-full border border-subtle bg-surface px-3.5 text-sm font-medium text-ink hover:border-control hover:bg-sand transition-colors"
                   >
                     Tutup
                   </motion.button>
-                </div>
+                </Drawer.Close>
+              </div>
 
-                <div className="flex-1 overflow-y-auto px-5 py-4">
-                  {items.length === 0 ? (
-                    <div className="rounded-xl border border-subtle bg-canvas p-6 text-center">
-                      <p className="font-medium text-ink">
-                        Keranjang masih kosong.
-                      </p>
-                      <p className="mt-1 text-sm text-muted">
-                        Pilih varian rasa dan ukuran Cimoring di katalog untuk
-                        mulai memesan.
-                      </p>
-                      <Link
-                        href="/katalog"
-                        onClick={() => setDrawerOpen(false)}
-                        className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-chili px-5 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
-                      >
-                        Buka Katalog Cimoring
-                      </Link>
-                    </div>
-                  ) : (
-                    <AnimatedCartList
-                      items={items}
-                      reduceMotion={reduceMotion}
-                      updateQuantity={updateQuantity}
-                    />
-                  )}
-                </div>
-
-                {items.length > 0 && (
-                  <div className="space-y-3 border-t border-subtle bg-canvas px-5 py-4">
-                    <div className="flex items-center justify-between text-sm text-muted">
-                      <span>Subtotal Produk</span>
-                      <span className="font-semibold text-ink">
-                        <SlidingRupiah amount={subtotal} />
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-sm text-muted">
-                      <span>Biaya Packing 4 Lapis</span>
-                      <span className="font-semibold text-ink tabular-nums">
-                        {formatRupiah(2000)}
-                      </span>
-                    </div>
-                    <p className="text-xs leading-relaxed text-muted">
-                      Stok diverifikasi real-time di halaman checkout. Pilih COD
-                      area Purwokerto atau bayar QRIS untuk kirim via Shopee.
+              <div className="flex-1 overflow-y-auto px-5 py-4">
+                {items.length === 0 ? (
+                  <div className="rounded-xl border border-subtle bg-canvas p-6 text-center">
+                    <p className="font-medium text-ink">
+                      Keranjang masih kosong.
                     </p>
-                    <div className="flex flex-col gap-2 pt-1">
-                      <Link
-                        href="/checkout"
-                        onClick={() => setDrawerOpen(false)}
-                        className="min-h-11 inline-flex w-full items-center justify-center rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
-                      >
-                        Lanjut ke Checkout
-                      </Link>
-                      <motion.button
-                        type="button"
-                        onClick={() => clearCart(false)}
-                        {...pressProps}
-                        className="min-h-11 w-full rounded-md border border-control bg-surface px-4 text-sm font-medium text-ink hover:bg-sand transition-colors"
-                      >
-                        Kosongkan Keranjang
-                      </motion.button>
-                    </div>
+                    <p className="mt-1 text-sm text-muted">
+                      Pilih varian rasa dan ukuran Cimoring di katalog untuk
+                      mulai memesan.
+                    </p>
+                    <Link
+                      href="/katalog"
+                      onClick={() => setDrawerOpen(false)}
+                      className="mt-4 inline-flex min-h-11 items-center justify-center rounded-full bg-chili px-5 py-2.5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
+                    >
+                      Buka Katalog Cimoring
+                    </Link>
                   </div>
+                ) : (
+                  <AnimatedCartList
+                    items={items}
+                    reduceMotion={reduceMotion}
+                    updateQuantity={updateQuantity}
+                  />
                 )}
-              </motion.aside>
-            </div>
-          )}
-        </AnimatePresence>
+              </div>
+
+              {items.length > 0 && (
+                <div className="space-y-3 border-t border-subtle bg-canvas px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+                  <div className="flex items-center justify-between text-sm text-muted">
+                    <span>Subtotal Produk</span>
+                    <span className="font-semibold text-ink">
+                      <SlidingRupiah amount={subtotal} />
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm text-muted">
+                    <span>Biaya Packing 4 Lapis</span>
+                    <span className="font-semibold text-ink tabular-nums">
+                      {formatRupiah(2000)}
+                    </span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-muted">
+                    Stok diverifikasi real-time di halaman checkout. Pilih COD
+                    area Purwokerto atau bayar QRIS untuk kirim via Shopee.
+                  </p>
+                  <div className="flex flex-col gap-2 pt-1">
+                    <Link
+                      href="/checkout"
+                      onClick={() => setDrawerOpen(false)}
+                      className="min-h-11 inline-flex w-full items-center justify-center rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors"
+                    >
+                      Lanjut ke Checkout
+                    </Link>
+                    <motion.button
+                      type="button"
+                      onClick={() => clearCart(false)}
+                      {...pressProps}
+                      className="min-h-11 w-full rounded-full border border-subtle bg-surface px-4 text-sm font-medium text-ink hover:border-control hover:bg-sand transition-colors"
+                    >
+                      Kosongkan Keranjang
+                    </motion.button>
+                  </div>
+                </div>
+              )}
+            </Drawer.Content>
+          </Drawer.Portal>
+        </Drawer.Root>
       </CartContext.Provider>
     </MotionConfig>
   );
