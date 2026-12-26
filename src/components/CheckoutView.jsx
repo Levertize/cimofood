@@ -24,7 +24,10 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
-import { pushOrderNotification } from "@/lib/recent-orders";
+import {
+  broadcastOrderUpdate,
+  pushOrderNotification,
+} from "@/lib/recent-orders";
 import { OrderCountdown } from "./OrderCountdown";
 import { OrderProgressTracker } from "./motion/OrderProgressTracker";
 import { SlidingRupiah } from "./motion/MotionPrimitives";
@@ -201,7 +204,7 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
       if (data?.order) {
         setCreatedResult((prev) => ({ ...prev, order: data.order }));
         if (activeUser?.id) {
-          refreshAccountOrders(activeUser, { notifyOnChange: false });
+          refreshAccountOrders(activeUser, { notifyOnChange: true });
         }
       }
     } catch {
@@ -262,15 +265,28 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
           orderCode: data.order.order_code,
           customerWhatsapp: data.order.customer_whatsapp,
           status: data.order.status,
+          type: "packing",
           title: `Pesanan COD ${data.order.order_code} sedang dikemas`,
           message:
             "Stok diamankan. Tim CimoFood segera mengemas 4 lapis dan menyiapkan foto bukti packing.",
+          dedupeKey: `order:${data.order.order_code}:created:cod`,
         });
         toast.success(`Pesanan COD ${data.order.order_code} dikonfirmasi`, {
           description:
             "Pesanan langsung masuk tahap Sedang Dikemas 4 lapis. Siapkan pembayaran tunai saat paket tiba.",
         });
       } else {
+        pushOrderNotification({
+          userId: activeUser?.id,
+          orderCode: data.order.order_code,
+          customerWhatsapp: data.order.customer_whatsapp,
+          status: data.order.status,
+          type: "unpaid",
+          title: `Pesanan ${data.order.order_code} menunggu QRIS`,
+          message:
+            "Scan QRIS TOKO ANDREAS dan unggah bukti bayar dalam 24 jam agar langsung dikemas 4 lapis.",
+          dedupeKey: `order:${data.order.order_code}:created:qris`,
+        });
         toast.warning(
           `Pesanan ${data.order.order_code} menunggu pembayaran QRIS`,
           {
@@ -279,6 +295,10 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
           }
         );
       }
+      broadcastOrderUpdate({
+        orderCode: data.order.order_code,
+        status: data.order.status,
+      });
     } catch (err) {
       setError(err.message);
       toast.error(err.message || "Gagal membuat pesanan.");
@@ -322,8 +342,23 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
       }
 
       setCreatedResult((prev) => ({ ...prev, order: data.order }));
+      pushOrderNotification({
+        userId: activeUser?.id,
+        orderCode: data.order.order_code,
+        customerWhatsapp: data.order.customer_whatsapp,
+        status: data.order.status,
+        type: "verifying",
+        title: `Bukti bayar ${data.order.order_code} terkirim`,
+        message:
+          "Bukti pembayaran QRIS kamu sudah diterima dan sedang menunggu verifikasi admin.",
+        dedupeKey: `order:${data.order.order_code}:status:verifikasi_bayar`,
+      });
+      broadcastOrderUpdate({
+        orderCode: data.order.order_code,
+        status: data.order.status,
+      });
       if (activeUser?.id) {
-        refreshAccountOrders(activeUser, { notifyOnChange: false });
+        refreshAccountOrders(activeUser, { notifyOnChange: true });
       }
       setProofFile(null);
       if (proofInputRef.current) proofInputRef.current.value = "";
@@ -360,8 +395,24 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
         throw new Error(data.error || "Gagal membatalkan pesanan.");
       }
       setCreatedResult((prev) => ({ ...prev, order: data.order }));
+      pushOrderNotification({
+        userId: activeUser?.id,
+        orderCode: data.order.order_code,
+        customerWhatsapp: data.order.customer_whatsapp,
+        status: data.order.status,
+        type: "cancelled",
+        title: `Pesanan ${data.order.order_code} dibatalkan`,
+        message:
+          data.order.cancel_reason ||
+          "Pesanan dibatalkan dan stok produk otomatis dikembalikan ke toko.",
+        dedupeKey: `order:${data.order.order_code}:status:dibatalkan`,
+      });
+      broadcastOrderUpdate({
+        orderCode: data.order.order_code,
+        status: data.order.status,
+      });
       if (activeUser?.id) {
-        refreshAccountOrders(activeUser, { notifyOnChange: false });
+        refreshAccountOrders(activeUser, { notifyOnChange: true });
       }
       setConfirmCancel(false);
       toast.success(`Pesanan ${data.order.order_code} dibatalkan`, {

@@ -20,7 +20,11 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
-import { toOrderSummaryItem } from "@/lib/recent-orders";
+import {
+  broadcastOrderUpdate,
+  pushOrderNotification,
+  toOrderSummaryItem,
+} from "@/lib/recent-orders";
 import { useAuth } from "./AuthProvider";
 import { OrderCountdown } from "./OrderCountdown";
 import { OrderProgressTracker } from "./motion/OrderProgressTracker";
@@ -163,19 +167,17 @@ export function TrackOrderView({
 
       setResult(data);
       if (activeUser?.id) {
-        const synced = await refreshAccountOrders(activeUser, {
+        await refreshAccountOrders(activeUser, {
           notifyOnChange: true,
+          showToast: true,
         });
-        for (const notif of synced.notifications || []) {
-          toast.info(notif.title, { description: notif.message });
-        }
       }
     } catch {
       // Abaikan gangguan polling sementara
     }
   }, [activeOrderCode, activeOrderWa, activeUser, refreshAccountOrders]);
 
-  // Live refresh viewed active order every 20s so status updates appear immediately.
+  // Live refresh viewed active order every 10s so status updates appear immediately.
   useEffect(() => {
     if (
       !activeOrderCode ||
@@ -189,7 +191,7 @@ export function TrackOrderView({
       if (document.visibilityState === "visible") {
         refreshActiveOrder();
       }
-    }, 20000);
+    }, 10000);
 
     return () => window.clearInterval(interval);
   }, [activeOrderCode, activeOrderWa, activeOrderStatus, refreshActiveOrder]);
@@ -258,8 +260,23 @@ export function TrackOrderView({
         throw new Error(data.error || "Gagal mengunggah bukti pembayaran.");
       }
       setResult((prev) => ({ ...prev, order: data.order }));
+      pushOrderNotification({
+        userId: activeUser?.id,
+        orderCode: data.order.order_code,
+        customerWhatsapp: data.order.customer_whatsapp,
+        status: data.order.status,
+        type: "verifying",
+        title: `Bukti bayar ${data.order.order_code} terkirim`,
+        message:
+          "Bukti pembayaran QRIS kamu sudah diterima dan sedang menunggu verifikasi admin.",
+        dedupeKey: `order:${data.order.order_code}:status:verifikasi_bayar`,
+      });
+      broadcastOrderUpdate({
+        orderCode: data.order.order_code,
+        status: data.order.status,
+      });
       if (activeUser?.id) {
-        refreshAccountOrders(activeUser, { notifyOnChange: false });
+        refreshAccountOrders(activeUser, { notifyOnChange: true });
       }
       setProofFile(null);
       if (proofInputRef.current) proofInputRef.current.value = "";
@@ -296,8 +313,24 @@ export function TrackOrderView({
         throw new Error(data.error || "Gagal membatalkan pesanan.");
       }
       setResult((prev) => ({ ...prev, order: data.order }));
+      pushOrderNotification({
+        userId: activeUser?.id,
+        orderCode: data.order.order_code,
+        customerWhatsapp: data.order.customer_whatsapp,
+        status: data.order.status,
+        type: "cancelled",
+        title: `Pesanan ${data.order.order_code} dibatalkan`,
+        message:
+          data.order.cancel_reason ||
+          "Pesanan dibatalkan dan stok produk otomatis dikembalikan ke toko.",
+        dedupeKey: `order:${data.order.order_code}:status:dibatalkan`,
+      });
+      broadcastOrderUpdate({
+        orderCode: data.order.order_code,
+        status: data.order.status,
+      });
       if (activeUser?.id) {
-        refreshAccountOrders(activeUser, { notifyOnChange: false });
+        refreshAccountOrders(activeUser, { notifyOnChange: true });
       }
       setConfirmCancel(false);
       toast.success(`Pesanan ${data.order.order_code} dibatalkan`, {
@@ -332,8 +365,22 @@ export function TrackOrderView({
         );
       }
       setResult((prev) => ({ ...prev, order: data.order }));
+      pushOrderNotification({
+        userId: activeUser?.id,
+        orderCode: data.order.order_code,
+        customerWhatsapp: data.order.customer_whatsapp,
+        status: data.order.status,
+        type: "completed",
+        title: `Pesanan ${data.order.order_code} selesai`,
+        message: "Terima kasih sudah mengonfirmasi penerimaan Cimoring!",
+        dedupeKey: `order:${data.order.order_code}:status:selesai`,
+      });
+      broadcastOrderUpdate({
+        orderCode: data.order.order_code,
+        status: data.order.status,
+      });
       if (activeUser?.id) {
-        refreshAccountOrders(activeUser, { notifyOnChange: false });
+        refreshAccountOrders(activeUser, { notifyOnChange: true });
       }
       setReceiptMsg(
         "Terima kasih. Pesanan ditandai Selesai diterima dengan baik."

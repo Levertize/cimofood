@@ -14,6 +14,8 @@ import {
 } from "@/lib/motion-tokens";
 import {
   clearOrderNotifications,
+  dismissNotification,
+  formatRelativeTimeId,
   markAllNotificationsRead,
   markNotificationRead,
   useOrderNotifications,
@@ -39,6 +41,188 @@ function getFirstName(user) {
   return email ? email.split("@")[0] : "Akun";
 }
 
+function resolveNotificationCategory(notif) {
+  const type = String(notif?.type || "").trim();
+  if (
+    [
+      "welcome",
+      "account",
+      "unpaid",
+      "verifying",
+      "packing",
+      "packing_proof",
+      "shipping",
+      "completed",
+      "cancelled",
+    ].includes(type)
+  ) {
+    return type;
+  }
+
+  const status = String(notif?.status || "").trim();
+  if (status === "menunggu_pembayaran") return "unpaid";
+  if (status === "verifikasi_bayar") return "verifying";
+  if (status === "dikemas" || status === "dibayar") return "packing";
+  if (status === "dikirim") return "shipping";
+  if (status === "selesai") return "completed";
+  if (status === "dibatalkan") return "cancelled";
+  return "info";
+}
+
+function getNotificationHref(notif) {
+  if (notif?.href) return notif.href;
+  if (notif?.orderCode) {
+    const params = new URLSearchParams();
+    params.set("code", notif.orderCode);
+    if (notif.customerWhatsapp) {
+      params.set("wa", notif.customerWhatsapp);
+    }
+    return `/cek-pesanan?${params.toString()}`;
+  }
+  return "/cek-pesanan";
+}
+
+function NotificationCategoryIcon({ category }) {
+  const baseIconProps = {
+    width: 15,
+    height: 15,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    "aria-hidden": true,
+  };
+
+  if (category === "welcome") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-subtle bg-sand text-ink">
+        <svg {...baseIconProps}>
+          <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+          <path d="M3 6h18" />
+          <path d="M16 10a4 4 0 0 1-8 0" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "account") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-subtle bg-sand text-forest">
+        <svg {...baseIconProps}>
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <polyline points="16 11 18 13 22 9" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "unpaid") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-subtle bg-sand text-amber-ink">
+        <svg {...baseIconProps}>
+          <rect width="5" height="5" x="3" y="3" rx="1" />
+          <rect width="5" height="5" x="16" y="3" rx="1" />
+          <rect width="5" height="5" x="3" y="16" rx="1" />
+          <path d="M21 16h-3a2 2 0 0 0-2 2v3" />
+          <path d="M21 21v.01" />
+          <path d="M12 7v3a2 2 0 0 1-2 2H7" />
+          <path d="M3 12h.01" />
+          <path d="M12 3h.01" />
+          <path d="M12 16v.01" />
+          <path d="M16 12h1" />
+          <path d="M21 12v.01" />
+          <path d="M12 21v-1" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "verifying") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-subtle bg-sand text-ink">
+        <svg {...baseIconProps}>
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "packing") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] text-[var(--tint-forest-ink)]">
+        <svg {...baseIconProps}>
+          <path d="m7.5 4.27 9 5.15" />
+          <path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z" />
+          <path d="m3.3 7 8.7 5 8.7-5" />
+          <path d="M12 22V12" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "packing_proof") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] text-[var(--tint-forest-ink)]">
+        <svg {...baseIconProps}>
+          <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+          <circle cx="12" cy="13" r="3" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "shipping") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-forest text-white">
+        <svg {...baseIconProps}>
+          <path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" />
+          <path d="M15 18H9" />
+          <path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14" />
+          <circle cx="17" cy="18" r="2" />
+          <circle cx="7" cy="18" r="2" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "completed") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] text-[var(--tint-forest-ink)]">
+        <svg {...baseIconProps}>
+          <circle cx="12" cy="8" r="6" />
+          <path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11" />
+          <path d="m9.5 8 1.7 1.7 3.3-3.4" />
+        </svg>
+      </span>
+    );
+  }
+
+  if (category === "cancelled") {
+    return (
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--tint-chili-soft)] text-chili-hover">
+        <svg {...baseIconProps}>
+          <circle cx="12" cy="12" r="10" />
+          <path d="m15 9-6 6" />
+          <path d="m9 9 6 6" />
+        </svg>
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-subtle bg-sand text-ink">
+      <svg {...baseIconProps}>
+        <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+        <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+      </svg>
+    </span>
+  );
+}
+
 export function SiteHeader() {
   const pathname = usePathname();
   const router = useRouter();
@@ -48,6 +232,8 @@ export function SiteHeader() {
     accountOrderSummaries,
     refreshAccountOrders,
     logout,
+    notifPulse = 0,
+    syncingNotifications = false,
   } = useAuth();
   const { totalCount, cartPulse, setDrawerOpen } = useCart();
   const reduceMotion = useSafeReducedMotion();
@@ -56,6 +242,7 @@ export function SiteHeader() {
   const notifications = useOrderNotifications(activeUserId);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [notifFilter, setNotifFilter] = useState("semua");
   const [accountOpen, setAccountOpen] = useState(false);
 
   const notifWrapRef = useRef(null);
@@ -93,6 +280,10 @@ export function SiteHeader() {
 
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
   const badgeCount = unreadNotifCount + unpaidOrders.length;
+  const visibleNotifications =
+    notifFilter === "belum_dibaca"
+      ? notifications.filter((n) => !n.read)
+      : notifications;
 
   useEffect(() => {
     if (!notifOpen && !accountOpen) return undefined;
@@ -126,49 +317,31 @@ export function SiteHeader() {
     };
   }, [notifOpen, accountOpen]);
 
-  // Periodically sync active buyer orders so status transitions trigger instant alerts.
-  useEffect(() => {
-    if (!user?.id) return undefined;
-    let cancelled = false;
-
-    async function runSync() {
-      if (cancelled || document.visibilityState === "hidden") return;
-      const synced = await refreshAccountOrders(user, {
-        notifyOnChange: true,
-      });
-      const newNotifs = synced.notifications || [];
-
-      if (cancelled || !newNotifs.length) return;
-      for (const notif of newNotifs) {
-        toast.info(notif.title, {
-          description: notif.message,
-          action: {
-            label: "Lihat",
-            onClick: () =>
-              router.push(
-                `/cek-pesanan?code=${encodeURIComponent(
-                  notif.orderCode
-                )}&wa=${encodeURIComponent(notif.customerWhatsapp)}`
-              ),
-          },
+  function handleToggleNotif() {
+    const nextOpen = !notifOpen;
+    setNotifOpen(nextOpen);
+    if (nextOpen) {
+      setAccountOpen(false);
+      if (user?.id) {
+        refreshAccountOrders(user, {
+          notifyOnChange: true,
+          showToast: false,
         });
       }
     }
+  }
 
-    const initialTimer = window.setTimeout(runSync, 900);
-    const interval = window.setInterval(runSync, 25000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") runSync();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(initialTimer);
-      window.clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [user, refreshAccountOrders, router]);
+  async function handleManualRefreshNotif() {
+    if (!user?.id || syncingNotifications) return;
+    const synced = await refreshAccountOrders(user, {
+      notifyOnChange: true,
+      showToast: true,
+    });
+    const newCount = synced?.notifications?.length || 0;
+    if (newCount === 0) {
+      toast.info("Semua status pesanan sudah terbaru");
+    }
+  }
 
   async function handleHeaderLogout() {
     setAccountOpen(false);
@@ -251,15 +424,18 @@ export function SiteHeader() {
           <div ref={notifWrapRef} className="relative">
             <motion.button
               type="button"
-              onClick={() => setNotifOpen((prev) => !prev)}
+              onClick={handleToggleNotif}
               aria-expanded={notifOpen}
               aria-label={`Notifikasi pesanan${
                 badgeCount > 0 ? `, ${badgeCount} perlu perhatian` : ""
               }`}
               {...pressProps}
-              className="relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full text-muted hover:bg-sand/80 hover:text-ink transition-colors"
+              className={`relative min-h-11 min-w-11 inline-flex items-center justify-center rounded-full text-muted hover:bg-sand/80 hover:text-ink transition-colors ${
+                unreadNotifCount > 0 ? "ring-2 ring-chili/25" : ""
+              }`}
             >
-              <svg
+              <motion.svg
+                key={`bell-icon-${notifPulse}`}
                 width="18"
                 height="18"
                 viewBox="0 0 24 24"
@@ -269,14 +445,28 @@ export function SiteHeader() {
                 strokeLinecap="round"
                 strokeLinejoin="round"
                 aria-hidden="true"
+                style={{ transformOrigin: "50% 18%" }}
+                initial={false}
+                animate={
+                  !reduceMotion && notifPulse > 0
+                    ? { rotate: [0, -14, 14, -9, 7, 0] }
+                    : undefined
+                }
+                transition={{ duration: 0.48, ease: EASE.out }}
               >
                 <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
                 <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-              </svg>
+              </motion.svg>
               {badgeCount > 0 && (
-                <span className="absolute right-1 top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-chili px-1 text-[10px] font-bold text-white tabular-nums">
+                <motion.span
+                  key={`notif-badge-${badgeCount}`}
+                  initial={reduceMotion ? false : { scale: 0.65, opacity: 0.6 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={SPRING.pop}
+                  className="absolute right-1 top-1 inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-chili px-1 text-[10px] font-bold text-white tabular-nums"
+                >
                   {badgeCount > 9 ? "9+" : badgeCount}
-                </span>
+                </motion.span>
               )}
             </motion.button>
 
@@ -284,27 +474,69 @@ export function SiteHeader() {
               {notifOpen && (
                 <motion.div
                   initial={
-                    reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }
+                    reduceMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, y: 6, scale: 0.98 }
                   }
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={
-                    reduceMotion ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.98 }
+                    reduceMotion
+                      ? { opacity: 0 }
+                      : { opacity: 0, y: 4, scale: 0.98 }
                   }
-                  transition={{ duration: reduceMotion ? 0 : 0.16, ease: EASE.out }}
+                  transition={{
+                    duration: reduceMotion ? 0 : 0.16,
+                    ease: EASE.out,
+                  }}
                   role="region"
                   aria-label="Daftar notifikasi pesanan"
                   className="fixed left-3 right-3 top-[68px] z-50 rounded-2xl border border-control bg-surface p-4 shadow-xl sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
                 >
                   <div className="flex items-center justify-between gap-2 border-b border-subtle pb-2.5">
-                    <p className="text-sm font-bold text-ink">
-                      Notifikasi Pesanan
-                    </p>
-                    <div className="flex items-center gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <p className="text-sm font-bold text-ink">Notifikasi</p>
+                      {activeUserId && unreadNotifCount > 0 && (
+                        <span className="inline-flex items-center rounded-full bg-[var(--tint-forest-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--tint-forest-ink)] tabular-nums">
+                          {unreadNotifCount} baru
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                      {activeUserId && (
+                        <button
+                          type="button"
+                          onClick={handleManualRefreshNotif}
+                          disabled={syncingNotifications}
+                          aria-label="Periksa pembaruan pesanan"
+                          title="Periksa update"
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-sand hover:text-ink disabled:opacity-60 transition-colors"
+                        >
+                          <svg
+                            width="14"
+                            height="14"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                            className={
+                              syncingNotifications && !reduceMotion
+                                ? "animate-spin"
+                                : ""
+                            }
+                          >
+                            <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                            <path d="M21 3v5h-5" />
+                          </svg>
+                        </button>
+                      )}
                       {activeUserId && unreadNotifCount > 0 && (
                         <button
                           type="button"
                           onClick={() => markAllNotificationsRead(activeUserId)}
-                          className="text-[11px] font-semibold text-forest hover:underline"
+                          className="whitespace-nowrap text-[11px] font-semibold text-forest hover:underline"
                         >
                           Tandai dibaca
                         </button>
@@ -313,13 +545,46 @@ export function SiteHeader() {
                         <button
                           type="button"
                           onClick={() => clearOrderNotifications(activeUserId)}
-                          className="text-[11px] font-medium text-muted hover:text-chili-hover"
+                          className="whitespace-nowrap text-[11px] font-medium text-muted hover:text-chili-hover"
                         >
                           Bersihkan
                         </button>
                       )}
                     </div>
                   </div>
+
+                  {activeUserId && notifications.length > 0 && (
+                    <div
+                      role="group"
+                      aria-label="Filter notifikasi"
+                      className="mt-2.5 flex items-center gap-1.5"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={notifFilter === "semua"}
+                        onClick={() => setNotifFilter("semua")}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
+                          notifFilter === "semua"
+                            ? "bg-ink text-canvas"
+                            : "bg-sand/75 text-muted hover:bg-sand hover:text-ink"
+                        }`}
+                      >
+                        Semua ({notifications.length})
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={notifFilter === "belum_dibaca"}
+                        onClick={() => setNotifFilter("belum_dibaca")}
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
+                          notifFilter === "belum_dibaca"
+                            ? "bg-ink text-canvas"
+                            : "bg-sand/75 text-muted hover:bg-sand hover:text-ink"
+                        }`}
+                      >
+                        Belum dibaca ({unreadNotifCount})
+                      </button>
+                    </div>
+                  )}
 
                   <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-0.5">
                     {authLoading ? (
@@ -342,67 +607,124 @@ export function SiteHeader() {
                       </div>
                     ) : (
                       <>
-                        {unpaidOrders.map((item) => (
-                          <Link
-                            key={`unpaid-${item.orderCode}`}
-                            href={`/cek-pesanan?code=${encodeURIComponent(
-                              item.orderCode
-                            )}&wa=${encodeURIComponent(item.customerWhatsapp)}`}
-                            onClick={() => setNotifOpen(false)}
-                            className="block rounded-xl border border-amber-bg/50 bg-sand p-3 hover:border-ink transition-colors"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-xs font-bold text-ink tabular-nums">
-                                Belum Bayar: {item.orderCode}
-                              </span>
-                              <OrderCountdown
-                                expiresAt={item.paymentExpiresAt}
-                                createdAt={item.createdAt}
-                                compact
-                              />
-                            </div>
-                            <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                              Segera scan QRIS TOKO ANDREAS dan unggah bukti
-                              bayar sebelum waktu 24 jam berakhir.
-                            </p>
-                          </Link>
-                        ))}
+                        {notifFilter === "semua" &&
+                          unpaidOrders.map((item) => (
+                            <Link
+                              key={`unpaid-${item.orderCode}`}
+                              href={`/cek-pesanan?code=${encodeURIComponent(
+                                item.orderCode
+                              )}&wa=${encodeURIComponent(
+                                item.customerWhatsapp
+                              )}`}
+                              onClick={() => setNotifOpen(false)}
+                              className="flex items-start gap-2.5 rounded-xl border border-amber-bg/50 bg-sand p-3 hover:border-ink transition-colors"
+                            >
+                              <NotificationCategoryIcon category="unpaid" />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                  <span className="text-xs font-bold text-ink tabular-nums">
+                                    Belum Bayar: {item.orderCode}
+                                  </span>
+                                  <OrderCountdown
+                                    expiresAt={item.paymentExpiresAt}
+                                    createdAt={item.createdAt}
+                                    compact
+                                  />
+                                </div>
+                                <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                                  Segera scan QRIS TOKO ANDREAS dan unggah bukti
+                                  bayar sebelum waktu 24 jam berakhir.
+                                </p>
+                              </div>
+                            </Link>
+                          ))}
 
-                        {notifications.map((notif) => (
-                          <Link
-                            key={notif.id}
-                            href={`/cek-pesanan?code=${encodeURIComponent(
-                              notif.orderCode
-                            )}&wa=${encodeURIComponent(notif.customerWhatsapp)}`}
-                            onClick={() => {
-                              markNotificationRead(notif.id, activeUserId);
-                              setNotifOpen(false);
-                            }}
-                            className={`block rounded-xl border p-3 transition-colors ${
-                              notif.read
-                                ? "border-subtle bg-canvas hover:border-control"
-                                : "border-forest/45 bg-[var(--tint-forest-soft)] hover:border-forest"
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <p className="text-xs font-bold text-ink">
-                                {notif.title}
-                              </p>
-                              {!notif.read && (
-                                <span
-                                  className="mt-1 h-2 w-2 shrink-0 rounded-full bg-forest"
-                                  aria-label="Belum dibaca"
-                                />
-                              )}
+                        {visibleNotifications.map((notif) => {
+                          const category = resolveNotificationCategory(notif);
+                          const targetHref = getNotificationHref(notif);
+                          const relativeTime = notif.createdAt
+                            ? formatRelativeTimeId(notif.createdAt)
+                            : "";
+                          return (
+                            <div
+                              key={notif.id}
+                              className={`relative rounded-xl border transition-colors ${
+                                notif.read
+                                  ? "border-subtle bg-canvas hover:border-control"
+                                  : "border-forest/45 bg-[var(--tint-forest-soft)] hover:border-forest"
+                              }`}
+                            >
+                              <Link
+                                href={targetHref}
+                                onClick={() => {
+                                  markNotificationRead(notif.id, activeUserId);
+                                  setNotifOpen(false);
+                                }}
+                                className="flex items-start gap-2.5 p-3 pr-9"
+                              >
+                                <NotificationCategoryIcon category={category} />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-start gap-1.5">
+                                    <p className="text-xs font-bold leading-snug text-ink">
+                                      {notif.title}
+                                    </p>
+                                    {!notif.read && (
+                                      <span
+                                        className="mt-1 h-2 w-2 shrink-0 rounded-full bg-forest"
+                                        aria-label="Belum dibaca"
+                                      />
+                                    )}
+                                  </div>
+                                  {notif.message && (
+                                    <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+                                      {notif.message}
+                                    </p>
+                                  )}
+                                  {relativeTime && (
+                                    <p className="mt-1 text-[10px] font-medium text-muted tabular-nums">
+                                      {relativeTime}
+                                    </p>
+                                  )}
+                                </div>
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  dismissNotification(notif.id, activeUserId);
+                                }}
+                                aria-label={`Hapus notifikasi ${notif.title}`}
+                                className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-sand hover:text-ink transition-colors"
+                              >
+                                <svg
+                                  width="12"
+                                  height="12"
+                                  viewBox="0 0 24 24"
+                                  fill="none"
+                                  stroke="currentColor"
+                                  strokeWidth="2.2"
+                                  strokeLinecap="round"
+                                  strokeLinejoin="round"
+                                  aria-hidden="true"
+                                >
+                                  <path d="M18 6 6 18" />
+                                  <path d="m6 6 12 12" />
+                                </svg>
+                              </button>
                             </div>
-                            <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                              {notif.message}
-                            </p>
-                          </Link>
-                        ))}
+                          );
+                        })}
 
-                        {unpaidOrders.length === 0 &&
-                          notifications.length === 0 && (
+                        {notifFilter === "belum_dibaca" &&
+                          visibleNotifications.length === 0 && (
+                            <p className="py-6 text-center text-xs text-muted">
+                              Semua notifikasi sudah dibaca.
+                            </p>
+                          )}
+
+                        {notifFilter === "semua" &&
+                          unpaidOrders.length === 0 &&
+                          visibleNotifications.length === 0 && (
                             <p className="py-5 text-center text-xs text-muted">
                               Belum ada notifikasi pesanan baru. Update status
                               bayar, pengemasan 4 lapis, dan pengiriman akan

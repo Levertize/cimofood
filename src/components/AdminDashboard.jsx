@@ -12,6 +12,7 @@ import {
 } from "@/lib/constants";
 import { calculateSalesSummary, ordersToCsv } from "@/lib/pricing";
 import { SPRING } from "@/lib/motion-tokens";
+import { broadcastOrderUpdate } from "@/lib/recent-orders";
 import {
   AdminConfirmDialog,
   AdminProductDrawer,
@@ -169,6 +170,11 @@ export function AdminDashboard({
         setSelectedOrder(updated);
         setEditStatus(updated.status);
       }
+      broadcastOrderUpdate({
+        orderCode: updated.order_code,
+        status: updated.status,
+        hasPackingProof: Boolean(updated.packing_proof_signed_url),
+      });
       if (wasCanceled !== willCancel) {
         await refreshProductsStock();
       }
@@ -232,6 +238,11 @@ export function AdminDashboard({
       setEditStatus(updated.status);
       setOrders((prev) => prev.map((o) => (o.id === updated.id ? updated : o)));
       setSelectedOrder(updated);
+      broadcastOrderUpdate({
+        orderCode: updated.order_code,
+        status: updated.status,
+        hasPackingProof: Boolean(updated.packing_proof_signed_url),
+      });
       if (wasCanceled !== willCancel) {
         await refreshProductsStock();
       }
@@ -284,6 +295,13 @@ export function AdminDashboard({
         prev.map((o) => (o.id === data.order.id ? data.order : o))
       );
       setSelectedOrder(data.order);
+      broadcastOrderUpdate({
+        orderCode: data.order.order_code,
+        status: data.order.status,
+        hasPackingProof: Boolean(
+          data.order.packing_proof_signed_url || data.order.packing_proof_url
+        ),
+      });
       setPackingFile(null);
       if (packingInputRef.current) packingInputRef.current.value = "";
       const msg = `Foto bukti packing 4 lapis untuk ${data.order.order_code} berhasil diunggah.`;

@@ -7,6 +7,7 @@ import { motion } from "motion/react";
 import { toast } from "sonner";
 import { sanitizeNextPath } from "@/lib/auth-redirect";
 import { getPressProps, useSafeReducedMotion } from "@/lib/motion-tokens";
+import { seedDefaultWelcomeNotifications } from "@/lib/recent-orders";
 import { useAuth } from "./AuthProvider";
 
 export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
@@ -70,7 +71,15 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
 
       if (data.user) {
         setUser(data.user);
-        await refreshAccountOrders(data.user, { notifyOnChange: false });
+        if (isRegister) {
+          seedDefaultWelcomeNotifications(data.user, { force: true });
+          await refreshAccountOrders(data.user, { notifyOnChange: false });
+        } else {
+          await refreshAccountOrders(data.user, {
+            notifyOnChange: true,
+            showToast: true,
+          });
+        }
       }
 
       toast.success(

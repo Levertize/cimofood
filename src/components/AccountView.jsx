@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { ORDER_STATUS_META } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
 import { getPressProps, useSafeReducedMotion } from "@/lib/motion-tokens";
+import { pushAccountNotification } from "@/lib/recent-orders";
 import { useAuth } from "./AuthProvider";
 
 function getInitials(name, email) {
@@ -65,6 +66,17 @@ export function AccountView({ initialUser, initialOrders = [] }) {
       }
       if (data.user) {
         setUser(data.user);
+      }
+      const targetUserId = data.user?.id || initialUser?.id;
+      if (targetUserId) {
+        pushAccountNotification({
+          userId: targetUserId,
+          type: "account",
+          title: "Profil & alamat default tersimpan",
+          message:
+            "Data penerima akan otomatis terisi pada checkout CimoFood berikutnya.",
+          href: "/akun",
+        });
       }
       setProfileMsg(
         "Profil tersimpan. Data ini akan terisi otomatis pada checkout berikutnya."
