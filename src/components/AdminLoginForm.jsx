@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { ThemeToggle } from "./ThemeToggle";
 
 export function AdminLoginForm({ isPreviewMode }) {
   const router = useRouter();
@@ -36,11 +37,15 @@ export function AdminLoginForm({ isPreviewMode }) {
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-12">
-      <div className="space-y-6 rounded-2xl border border-subtle bg-surface p-7 sm:p-9">
-        <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-forest">
-            Portal Pengelola · CimoFood
+    <div className="relative flex min-h-dvh w-full flex-col justify-center bg-canvas px-4 py-12 text-ink">
+      <div className="absolute right-4 top-4">
+        <ThemeToggle />
+      </div>
+
+      <div className="mx-auto w-full max-w-md space-y-6 rounded-2xl border border-subtle bg-surface p-7 sm:p-9">
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-muted">
+            CimoFood · Portal Pengelola
           </p>
           <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] text-ink">
             Masuk Dasbor Admin
@@ -85,7 +90,7 @@ export function AdminLoginForm({ isPreviewMode }) {
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="admin@email.com"
-                  className="mt-1.5 min-h-11 w-full rounded-lg border border-control/55 bg-canvas px-3.5 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
+                  className="mt-1.5 min-h-11 w-full rounded-md border border-subtle bg-canvas px-3.5 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
                 />
               </div>
               <div>
@@ -104,7 +109,7 @@ export function AdminLoginForm({ isPreviewMode }) {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Masukkan kata sandi"
-                    className="min-h-11 w-full rounded-lg border border-control/55 bg-canvas pl-3.5 pr-24 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
+                    className="min-h-11 w-full rounded-md border border-subtle bg-canvas pl-3.5 pr-24 text-sm text-ink placeholder:text-muted/75 focus:border-ink focus:outline-none transition-colors"
                   />
                   <button
                     type="button"

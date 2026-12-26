@@ -18,6 +18,12 @@ import {
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const ALLOWED_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 
+const DRAWER_INPUT_CLASS =
+  "mt-1.5 min-h-11 w-full rounded-lg border border-subtle bg-canvas px-3 text-sm text-ink placeholder:text-muted transition-colors hover:border-control/70 focus:border-ink focus:bg-surface focus:outline-none";
+
+const VARIANT_INPUT_CLASS =
+  "mt-1 min-h-10 w-full rounded-lg border border-subtle bg-surface px-2.5 text-sm text-ink placeholder:text-muted/75 transition-colors hover:border-control/70 focus:border-ink focus:outline-none";
+
 let rowCounter = 1;
 function makeVariantRow(preset = {}) {
   rowCounter += 1;
@@ -64,6 +70,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
   const [previewUrl, setPreviewUrl] = useState("");
   const previewUrlRef = useRef("");
   const [removeImage, setRemoveImage] = useState(false);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
@@ -119,8 +126,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
     setPreviewUrl(nextUrl);
   }
 
-  function handleImageSelect(e) {
-    const file = e.target.files?.[0] || null;
+  function applySelectedFile(file) {
     setFormError("");
     if (!file) {
       setImageFile(null);
@@ -140,6 +146,20 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
     setRemoveImage(false);
     setImageFile(file);
     replacePreviewUrl(URL.createObjectURL(file));
+  }
+
+  function handleImageSelect(e) {
+    const file = e.target.files?.[0] || null;
+    applySelectedFile(file);
+  }
+
+  function handleDropImage(e) {
+    e.preventDefault();
+    setIsDraggingFile(false);
+    const file = e.dataTransfer?.files?.[0] || null;
+    if (file) {
+      applySelectedFile(file);
+    }
   }
 
   function handleResetImage() {
@@ -201,7 +221,9 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
           return;
         }
         if (Number(row.sell_price) < 0 || Number(row.base_price) < 0) {
-          setFormError(`Harga pada baris "${row.size_label}" tidak boleh negatif.`);
+          setFormError(
+            `Harga pada baris "${row.size_label}" tidak boleh negatif.`
+          );
           return;
         }
         if (Number(row.stock_qty) < 0) {
@@ -251,7 +273,9 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
       if (!res.ok) {
         throw new Error(
           data.error ||
-            (isEdit ? "Gagal menyimpan perubahan produk." : "Gagal menambah produk.")
+            (isEdit
+              ? "Gagal menyimpan perubahan produk."
+              : "Gagal menambah produk.")
         );
       }
 
@@ -270,7 +294,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         transition={reduceMotion ? TRANSITION.instant : { duration: 0.2 }}
-        className="fixed inset-0 bg-[#121110]/60 backdrop-blur-[1px]"
+        className="fixed inset-0 bg-[#121110]/55 backdrop-blur-[2px]"
         onClick={() => {
           if (!submitting) onClose();
         }}
@@ -290,13 +314,13 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
             ? TRANSITION.instant
             : { duration: 0.28, ease: EASE.out }
         }
-        className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-control bg-surface shadow-2xl"
+        className="relative z-10 flex h-full w-full max-w-2xl flex-col border-l border-subtle bg-surface shadow-2xl"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-subtle px-6 py-4">
+        <div className="flex items-start justify-between gap-3 border-b border-subtle px-5 py-4 sm:px-6">
           <div>
             <h2
               id="product-drawer-title"
-              className="font-display text-2xl font-bold text-ink"
+              className="font-display text-2xl font-semibold tracking-tight text-ink"
             >
               {isEdit ? `Edit ${product.name}` : "Tambah Produk Baru"}
             </h2>
@@ -310,7 +334,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
             type="button"
             disabled={submitting}
             onClick={onClose}
-            className="min-h-11 shrink-0 rounded-md border border-control px-3.5 text-sm font-semibold text-ink hover:bg-sand disabled:opacity-50"
+            className="min-h-10 shrink-0 rounded-full border border-subtle bg-canvas px-4 text-xs font-semibold text-ink transition-colors hover:border-control hover:bg-sand disabled:opacity-50"
           >
             Tutup
           </button>
@@ -319,20 +343,20 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
         <form
           id="admin-product-form"
           onSubmit={handleSubmit}
-          className="flex-1 overflow-y-auto px-6 py-5 space-y-5"
+          className="flex-1 overflow-y-auto px-5 py-5 space-y-5 sm:px-6"
         >
           {formError && (
             <div
               role="alert"
-              className="rounded-xl border border-chili bg-[var(--tint-chili-soft)] px-4 py-3 text-xs font-semibold text-chili-hover"
+              className="rounded-xl border border-chili/50 bg-[var(--tint-chili-soft)] px-4 py-3 text-xs font-semibold text-chili-hover"
             >
               {formError}
             </div>
           )}
 
-          <div className="rounded-xl border border-subtle bg-canvas p-4">
+          <div className="rounded-xl border border-subtle bg-canvas/70 p-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="h-28 w-36 shrink-0 overflow-hidden rounded-xl border border-subtle bg-sand">
+              <div className="product-photo-frame h-28 w-36 shrink-0 overflow-hidden rounded-xl border border-subtle bg-sand">
                 <img
                   src={displayedImage}
                   alt={name ? `Preview ${name}` : "Preview foto produk"}
@@ -341,31 +365,81 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                   className="h-full w-full object-cover"
                 />
               </div>
-              <div className="flex-1 space-y-2">
-                <label
-                  htmlFor="product-image-input"
-                  className="block text-sm font-semibold text-ink"
-                >
-                  Foto Produk (Opsional)
-                </label>
-                <p className="text-xs text-muted">
-                  Format JPG, PNG, atau WebP (maks. 2 MB). Jika belum ada foto,
-                  produk tetap tersimpan dengan gambar bawaan.
-                </p>
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <input
-                    ref={fileInputRef}
-                    id="product-image-input"
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    onChange={handleImageSelect}
-                    className="block max-w-full rounded-md border border-control bg-surface px-2.5 py-2 text-xs text-ink"
-                  />
+
+              <div className="flex-1 space-y-2.5">
+                <div>
+                  <span className="block text-sm font-semibold text-ink">
+                    Foto Produk (Opsional)
+                  </span>
+                  <p className="mt-0.5 text-xs text-muted">
+                    JPG, PNG, atau WebP (maks. 2 MB). Jika belum ada foto,
+                    produk tetap tersimpan dengan gambar bawaan.
+                  </p>
+                </div>
+
+                <input
+                  ref={fileInputRef}
+                  id="product-image-input"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handleImageSelect}
+                  className="sr-only"
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label
+                    htmlFor="product-image-input"
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDraggingFile(true);
+                    }}
+                    onDragLeave={() => setIsDraggingFile(false)}
+                    onDrop={handleDropImage}
+                    className={`flex min-h-11 flex-1 min-w-[200px] items-center gap-3 rounded-xl border border-dashed px-3.5 py-2.5 text-xs transition-colors ${
+                      isDraggingFile
+                        ? "border-ink bg-sand"
+                        : "border-subtle bg-surface hover:border-control hover:bg-sand/50"
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-subtle bg-canvas text-ink"
+                    >
+                      <svg
+                        viewBox="0 0 20 20"
+                        fill="none"
+                        className="h-4 w-4"
+                      >
+                        <path
+                          d="M10 13V4.5m0 0L6.75 7.75M10 4.5l3.25 3.25M4 13.5v1.25A1.25 1.25 0 0 0 5.25 16h9.5A1.25 1.25 0 0 0 16 14.75V13.5"
+                          stroke="currentColor"
+                          strokeWidth="1.6"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold text-ink">
+                        {imageFile
+                          ? imageFile.name
+                          : hasCustomImage
+                          ? "Ganti Foto Produk"
+                          : "Pilih atau Tarik Foto ke Sini"}
+                      </span>
+                      <span className="block text-[11px] text-muted tabular-nums">
+                        {imageFile
+                          ? `${Math.max(1, Math.round(imageFile.size / 1024))} KB siap diunggah`
+                          : "Klik untuk memilih berkas foto"}
+                      </span>
+                    </span>
+                  </label>
+
                   {hasCustomImage && (
                     <button
                       type="button"
                       onClick={handleResetImage}
-                      className="min-h-10 rounded-md border border-control bg-surface px-3 text-xs font-semibold text-chili-hover hover:bg-sand"
+                      className="min-h-10 rounded-full border border-subtle bg-surface px-3.5 text-xs font-semibold text-chili-hover transition-colors hover:border-chili/40 hover:bg-[var(--tint-chili-soft)]"
                     >
                       Pakai Gambar Bawaan
                     </button>
@@ -392,7 +466,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Contoh: Cimoring Keju"
-                className="mt-1.5 min-h-11 w-full rounded-md border border-control bg-canvas px-3 text-sm text-ink placeholder:text-muted"
+                className={DRAWER_INPUT_CLASS}
               />
             </div>
 
@@ -414,10 +488,10 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                       role="radio"
                       aria-checked={selected}
                       onClick={() => handleCategoryChange(cat.id)}
-                      className={`min-h-11 rounded-md border px-3 text-xs font-semibold transition-colors ${
+                      className={`min-h-11 rounded-lg border px-3 text-xs font-semibold transition-colors ${
                         selected
                           ? "border-ink bg-ink text-canvas"
-                          : "border-control bg-canvas text-ink hover:bg-sand"
+                          : "border-subtle bg-canvas text-ink hover:border-control/70 hover:bg-sand"
                       }`}
                     >
                       {cat.label}
@@ -441,23 +515,25 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Jelaskan profil rasa, tekstur keripik, atau isi paket hampers..."
-              className="mt-1.5 w-full rounded-md border border-control bg-canvas p-3 text-sm text-ink placeholder:text-muted"
+              className="mt-1.5 w-full rounded-lg border border-subtle bg-canvas p-3 text-sm text-ink placeholder:text-muted transition-colors hover:border-control/70 focus:border-ink focus:bg-surface focus:outline-none"
             />
           </div>
 
           <label
             htmlFor="product-active-toggle"
-            className="flex items-start gap-3 rounded-xl border border-subtle bg-canvas p-3.5"
+            className="flex items-start gap-3 rounded-xl border border-subtle bg-canvas/70 p-3.5 transition-colors hover:border-control/70"
           >
             <input
               id="product-active-toggle"
               type="checkbox"
               checked={isActive}
               onChange={(e) => setIsActive(e.target.checked)}
-              className="mt-0.5 h-5 w-5 rounded border-control accent-forest"
+              className="mt-0.5 h-5 w-5 rounded border-subtle accent-forest"
             />
             <span className="text-sm leading-snug text-ink">
-              <strong className="font-semibold">Tampilkan langsung di toko</strong>
+              <strong className="font-semibold">
+                Tampilkan langsung di toko
+              </strong>
               <span className="mt-0.5 block text-xs text-muted">
                 Hilangkan centang jika ingin menyimpan produk sebagai Draft
                 terlebih dahulu (tersembunyi dari pembeli).
@@ -466,7 +542,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
           </label>
 
           {isEdit ? (
-            <div className="rounded-xl border border-subtle bg-sand/70 px-4 py-3 text-xs leading-relaxed text-muted">
+            <div className="rounded-xl border border-subtle bg-sand/60 px-4 py-3 text-xs leading-relaxed text-muted">
               Pengaturan harga, stok, dan tambah/hapus ukuran kemasan untuk{" "}
               <strong className="text-ink">{product.name}</strong> dapat diatur
               langsung pada tabel ukuran di kartu produk.
@@ -475,7 +551,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
             <div className="space-y-3 border-t border-subtle pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-ink">
+                  <h3 className="text-sm font-semibold text-ink">
                     Ukuran Kemasan, Harga &amp; Stok Awal ({variants.length})
                   </h3>
                   <p className="text-xs text-muted">
@@ -487,14 +563,14 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                   <button
                     type="button"
                     onClick={handleApplyPreset}
-                    className="min-h-10 rounded-md border border-control bg-canvas px-3 text-xs font-semibold text-ink hover:bg-sand"
+                    className="min-h-9 rounded-full border border-subtle bg-canvas px-3.5 text-xs font-semibold text-ink transition-colors hover:border-control hover:bg-sand"
                   >
                     Reset Preset Standar
                   </button>
                   <button
                     type="button"
                     onClick={addVariantRow}
-                    className="min-h-10 rounded-md border border-forest bg-[var(--tint-forest-soft)] px-3 text-xs font-semibold text-[var(--tint-forest-ink)] hover:opacity-90"
+                    className="min-h-9 rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3.5 text-xs font-semibold text-[var(--tint-forest-ink)] transition-opacity hover:opacity-90"
                   >
                     + Tambah Baris Ukuran
                   </button>
@@ -511,17 +587,17 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                   return (
                     <div
                       key={row._key}
-                      className="rounded-xl border border-subtle bg-canvas p-3.5 space-y-3"
+                      className="rounded-xl border border-subtle bg-canvas/70 p-3.5 space-y-3"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-ink">
+                        <span className="text-xs font-semibold text-ink tabular-nums">
                           Ukuran #{idx + 1}
                         </span>
                         <button
                           type="button"
                           disabled={variants.length <= 1}
                           onClick={() => removeVariantRow(row._key)}
-                          className="min-h-9 rounded-md px-2.5 text-xs font-semibold text-chili-hover hover:bg-sand disabled:opacity-40"
+                          className="min-h-8 rounded-full px-2.5 text-xs font-semibold text-chili-hover transition-colors hover:bg-[var(--tint-chili-soft)] disabled:opacity-35"
                         >
                           Hapus Baris
                         </button>
@@ -548,7 +624,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                               )
                             }
                             placeholder="Contoh: 200 g"
-                            className="mt-1 min-h-10 w-full rounded-md border border-control bg-surface px-2.5 text-sm text-ink"
+                            className={VARIANT_INPUT_CLASS}
                           />
                         </div>
 
@@ -571,7 +647,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                                 e.target.value
                               )
                             }
-                            className="mt-1 min-h-10 w-full rounded-md border border-control bg-surface px-2.5 text-sm text-ink tabular-nums"
+                            className={`${VARIANT_INPUT_CLASS} tabular-nums`}
                           />
                         </div>
 
@@ -594,7 +670,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                                 e.target.value
                               )
                             }
-                            className="mt-1 min-h-10 w-full rounded-md border border-control bg-surface px-2.5 text-sm font-semibold text-ink tabular-nums"
+                            className={`${VARIANT_INPUT_CLASS} font-semibold tabular-nums`}
                           />
                         </div>
 
@@ -617,7 +693,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                                 e.target.value
                               )
                             }
-                            className="mt-1 min-h-10 w-full rounded-md border border-control bg-surface px-2.5 text-sm text-ink tabular-nums"
+                            className={`${VARIANT_INPUT_CLASS} tabular-nums`}
                           />
                         </div>
 
@@ -640,7 +716,11 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                                 e.target.value
                               )
                             }
-                            className="mt-1 min-h-10 w-full rounded-md border border-control bg-surface px-2.5 text-sm text-ink tabular-nums"
+                            className={`${VARIANT_INPUT_CLASS} tabular-nums ${
+                              overShopee
+                                ? "border-chili/70 focus:border-chili"
+                                : ""
+                            }`}
                           />
                         </div>
 
@@ -664,7 +744,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
                                 e.target.value
                               )
                             }
-                            className="mt-1 min-h-10 w-full rounded-md border border-control bg-surface px-2.5 text-sm text-ink tabular-nums"
+                            className={`${VARIANT_INPUT_CLASS} tabular-nums`}
                           />
                         </div>
                       </div>
@@ -682,12 +762,12 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
           )}
         </form>
 
-        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-subtle bg-surface px-6 py-4">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-subtle bg-surface px-5 py-4 sm:px-6">
           <button
             type="button"
             disabled={submitting}
             onClick={onClose}
-            className="min-h-11 rounded-full border border-control bg-canvas px-5 text-sm font-semibold text-ink hover:bg-sand disabled:opacity-50"
+            className="min-h-11 rounded-full border border-subtle bg-canvas px-5 text-sm font-semibold text-ink transition-colors hover:border-control hover:bg-sand disabled:opacity-50"
           >
             Batal
           </button>
@@ -696,7 +776,7 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
             form="admin-product-form"
             disabled={submitting}
             {...pressProps}
-            className="min-h-11 rounded-full bg-chili px-6 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
+            className="min-h-11 rounded-full bg-chili px-6 text-sm font-semibold text-white transition-colors hover:bg-chili-hover disabled:opacity-60"
           >
             {submitting
               ? "Menyimpan..."
@@ -710,7 +790,13 @@ function ProductDrawerForm({ product, onClose, onSaved }) {
   );
 }
 
-export function AdminProductDrawer({ open, drawerKey, product, onClose, onSaved }) {
+export function AdminProductDrawer({
+  open,
+  drawerKey,
+  product,
+  onClose,
+  onSaved,
+}) {
   return (
     <AnimatePresence>
       {open && (
@@ -725,12 +811,7 @@ export function AdminProductDrawer({ open, drawerKey, product, onClose, onSaved 
   );
 }
 
-export function AdminConfirmDialog({
-  dialog,
-  busy,
-  onCancel,
-  onConfirm,
-}) {
+export function AdminConfirmDialog({ dialog, busy, onCancel, onConfirm }) {
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion, busy);
   const dialogRef = useRef(null);
@@ -756,7 +837,7 @@ export function AdminConfirmDialog({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={reduceMotion ? TRANSITION.instant : { duration: 0.16 }}
-            className="fixed inset-0 bg-[#121110]/65 backdrop-blur-[1px]"
+            className="fixed inset-0 bg-[#121110]/55 backdrop-blur-[2px]"
             onClick={() => {
               if (!busy) onCancel();
             }}
@@ -783,11 +864,11 @@ export function AdminConfirmDialog({
                 ? TRANSITION.instant
                 : { duration: 0.18, ease: EASE.out }
             }
-            className="relative z-10 w-full max-w-md rounded-2xl border border-control bg-surface p-6 shadow-2xl"
+            className="relative z-10 w-full max-w-md rounded-2xl border border-subtle bg-surface p-6 shadow-2xl"
           >
             <h2
               id="confirm-dialog-title"
-              className="font-display text-xl font-bold text-ink"
+              className="font-display text-xl font-semibold tracking-tight text-ink"
             >
               {dialog.title}
             </h2>
@@ -798,7 +879,7 @@ export function AdminConfirmDialog({
               {dialog.description}
             </p>
             {dialog.note && (
-              <p className="mt-3 rounded-xl border border-subtle bg-canvas px-3.5 py-2.5 text-xs text-muted">
+              <p className="mt-3 rounded-xl border border-subtle bg-canvas/80 px-3.5 py-2.5 text-xs leading-relaxed text-muted">
                 {dialog.note}
               </p>
             )}
@@ -807,7 +888,7 @@ export function AdminConfirmDialog({
                 type="button"
                 disabled={busy}
                 onClick={onCancel}
-                className="min-h-11 rounded-full border border-control bg-canvas px-4 text-sm font-semibold text-ink hover:bg-sand disabled:opacity-50"
+                className="min-h-11 rounded-full border border-subtle bg-canvas px-4 text-sm font-semibold text-ink transition-colors hover:border-control hover:bg-sand disabled:opacity-50"
               >
                 Batal
               </button>
@@ -816,7 +897,7 @@ export function AdminConfirmDialog({
                 disabled={busy}
                 onClick={onConfirm}
                 {...pressProps}
-                className="min-h-11 rounded-full bg-chili px-5 text-sm font-semibold text-white hover:bg-chili-hover transition-colors disabled:opacity-60"
+                className="min-h-11 rounded-full bg-chili px-5 text-sm font-semibold text-white transition-colors hover:bg-chili-hover disabled:opacity-60"
               >
                 {busy ? "Menghapus..." : dialog.confirmLabel || "Ya, Hapus"}
               </motion.button>
