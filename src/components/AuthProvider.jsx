@@ -90,6 +90,10 @@ export function AuthProvider({ children }) {
   }, [refreshAccountOrders]);
 
   useEffect(() => {
+    clearLocalBuyerCaches();
+  }, []);
+
+  useEffect(() => {
     let cancelled = false;
     (async () => {
       try {

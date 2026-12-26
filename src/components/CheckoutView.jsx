@@ -23,10 +23,7 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
-import {
-  pushOrderNotification,
-  upsertRecentOrder,
-} from "@/lib/recent-orders";
+import { pushOrderNotification } from "@/lib/recent-orders";
 import { OrderCountdown } from "./OrderCountdown";
 import { OrderProgressTracker } from "./motion/OrderProgressTracker";
 import { SlidingRupiah } from "./motion/MotionPrimitives";
@@ -149,14 +146,14 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
       const data = await res.json();
       if (data?.order) {
         setCreatedResult((prev) => ({ ...prev, order: data.order }));
-        upsertRecentOrder(data.order, data.order.payment_method, {
-          preserveOrder: true,
-        });
+        if (activeUser?.id) {
+          refreshAccountOrders(activeUser, { notifyOnChange: false });
+        }
       }
     } catch {
       // Abaikan refresh sementara
     }
-  }, [createdResult]);
+  }, [createdResult, activeUser, refreshAccountOrders]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -196,7 +193,6 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
       }
 
       const method = data.order.payment_method || effectivePaymentMethod;
-      upsertRecentOrder(data.order, method);
       if (activeUser?.id) {
         await refreshAccountOrders(activeUser, { notifyOnChange: false });
         if (saveDefaultAddress) {
@@ -208,6 +204,7 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
 
       if (method === "cod_tunai") {
         pushOrderNotification({
+          userId: activeUser?.id,
           orderCode: data.order.order_code,
           customerWhatsapp: data.order.customer_whatsapp,
           status: data.order.status,
@@ -268,10 +265,6 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
       }
 
       setCreatedResult((prev) => ({ ...prev, order: data.order }));
-      upsertRecentOrder(data.order, "qris", {
-        preserveOrder: true,
-        notifyOnChange: true,
-      });
       if (activeUser?.id) {
         refreshAccountOrders(activeUser, { notifyOnChange: false });
       }
@@ -310,10 +303,6 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
         throw new Error(data.error || "Gagal membatalkan pesanan.");
       }
       setCreatedResult((prev) => ({ ...prev, order: data.order }));
-      upsertRecentOrder(data.order, data.order.payment_method, {
-        preserveOrder: true,
-        notifyOnChange: true,
-      });
       if (activeUser?.id) {
         refreshAccountOrders(activeUser, { notifyOnChange: false });
       }

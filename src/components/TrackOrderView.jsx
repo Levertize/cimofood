@@ -20,13 +20,7 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
-import {
-  removeRecentOrder,
-  syncRecentOrderStatuses,
-  toOrderSummaryItem,
-  upsertRecentOrder,
-  useRecentOrders,
-} from "@/lib/recent-orders";
+import { toOrderSummaryItem } from "@/lib/recent-orders";
 import { useAuth } from "./AuthProvider";
 import { OrderCountdown } from "./OrderCountdown";
 import { OrderProgressTracker } from "./motion/OrderProgressTracker";
@@ -74,20 +68,33 @@ export function TrackOrderView({
   initialResult = null,
   initialError = "",
 }) {
-  const { user, accountOrders: liveAccountOrders, refreshAccountOrders } =
-    useAuth();
-  const activeUser = user || initialUser;
-  const effectiveAccountOrders =
-    user && liveAccountOrders.length > 0
+  const {
+    user,
+    loading: authLoading,
+    accountOrders: liveAccountOrders,
+    ordersLoaded,
+    refreshAccountOrders,
+  } = useAuth();
+  const activeUser = authLoading ? initialUser : user;
+  const effectiveAccountOrders = useMemo(() => {
+    if (!activeUser) return [];
+    if (!authLoading && ordersLoaded) {
+      return liveAccountOrders;
+    }
+    return liveAccountOrders.length > 0
       ? liveAccountOrders
       : initialAccountOrders;
-  const localRecentOrders = useRecentOrders();
+  }, [
+    activeUser,
+    authLoading,
+    ordersLoaded,
+    liveAccountOrders,
+    initialAccountOrders,
+  ]);
   const recentOrders = useMemo(() => {
-    if (activeUser) {
-      return effectiveAccountOrders.map(toOrderSummaryItem).filter(Boolean);
-    }
-    return localRecentOrders;
-  }, [activeUser, effectiveAccountOrders, localRecentOrders]);
+    if (!activeUser) return [];
+    return effectiveAccountOrders.map(toOrderSummaryItem).filter(Boolean);
+  }, [activeUser, effectiveAccountOrders]);
   const accountOrderByCode = useMemo(() => {
     const map = new Map();
     for (const ord of effectiveAccountOrders) {
@@ -125,8 +132,6 @@ export function TrackOrderView({
   const [copiedField, setCopiedField] = useState("");
 
   const proofInputRef = useRef(null);
-  const syncedListRef = useRef(false);
-  const autoLoadedRef = useRef(false);
 
   async function handleCopyValue(text, fieldKey, label) {
     if (!text) return;
@@ -139,77 +144,6 @@ export function TrackOrderView({
       toast.error(`Gagal menyalin ${label.toLowerCase()}.`);
     }
   }
-
-  useEffect(() => {
-    if (initialResult?.order) {
-      upsertRecentOrder(initialResult.order, initialResult.order.payment_method, {
-        preserveOrder: true,
-      });
-    }
-  }, [initialResult]);
-
-  useEffect(() => {
-    if (activeUser || syncedListRef.current || localRecentOrders.length === 0) {
-      return;
-    }
-    syncedListRef.current = true;
-    syncRecentOrderStatuses(localRecentOrders, { notifyOnChange: true });
-  }, [activeUser, localRecentOrders]);
-
-  // Auto-open the highest-priority active order when visiting /cek-pesanan without query params.
-  useEffect(() => {
-    if (
-      activeUser ||
-      autoLoadedRef.current ||
-      initialResult?.order ||
-      initialCode ||
-      localRecentOrders.length === 0
-    ) {
-      return;
-    }
-
-    const target =
-      localRecentOrders.find(
-        (item) =>
-          isUnpaidOrderStatus(item.status) && item.paymentMethod !== "cod_tunai"
-      ) ||
-      localRecentOrders.find((item) => item.status === "dikirim") ||
-      localRecentOrders.find((item) => item.status === "dikemas") ||
-      localRecentOrders.find((item) => item.status === "verifikasi_bayar") ||
-      localRecentOrders.find(
-        (item) => !["selesai", "dibatalkan"].includes(item.status)
-      ) ||
-      localRecentOrders[0];
-
-    if (!target?.orderCode || !target?.customerWhatsapp) return;
-    autoLoadedRef.current = true;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch(
-          `/api/orders/track?code=${encodeURIComponent(
-            target.orderCode
-          )}&wa=${encodeURIComponent(target.customerWhatsapp)}`
-        );
-        if (!res.ok || cancelled) return;
-        const data = await res.json();
-        if (cancelled || !data?.order) return;
-        setCode(target.orderCode);
-        setWa(target.customerWhatsapp);
-        setResult(data);
-        upsertRecentOrder(data.order, data.order.payment_method, {
-          preserveOrder: true,
-        });
-      } catch {
-        // Biarkan form pencarian tetap siap dipakai manual
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [activeUser, initialCode, initialResult, localRecentOrders]);
 
   const activeOrderCode = result?.order?.order_code || "";
   const activeOrderWa = result?.order?.customer_whatsapp || "";
@@ -227,18 +161,19 @@ export function TrackOrderView({
       const data = await res.json();
       if (!data?.order) return;
 
-      const notif = upsertRecentOrder(data.order, data.order.payment_method, {
-        preserveOrder: true,
-        notifyOnChange: true,
-      });
       setResult(data);
-      if (notif) {
-        toast.info(notif.title, { description: notif.message });
+      if (activeUser?.id) {
+        const synced = await refreshAccountOrders(activeUser, {
+          notifyOnChange: true,
+        });
+        for (const notif of synced.notifications || []) {
+          toast.info(notif.title, { description: notif.message });
+        }
       }
     } catch {
       // Abaikan gangguan polling sementara
     }
-  }, [activeOrderCode, activeOrderWa]);
+  }, [activeOrderCode, activeOrderWa, activeUser, refreshAccountOrders]);
 
   // Live refresh viewed active order every 20s so status updates appear immediately.
   useEffect(() => {
@@ -285,9 +220,6 @@ export function TrackOrderView({
       setCode(orderCode);
       setWa(orderWa);
       setResult(data);
-      upsertRecentOrder(data.order, data.order.payment_method, {
-        preserveOrder: Boolean(options.preserveOrder),
-      });
     } catch (err) {
       setResult(null);
       setError(err.message);
@@ -326,10 +258,6 @@ export function TrackOrderView({
         throw new Error(data.error || "Gagal mengunggah bukti pembayaran.");
       }
       setResult((prev) => ({ ...prev, order: data.order }));
-      upsertRecentOrder(data.order, "qris", {
-        preserveOrder: true,
-        notifyOnChange: true,
-      });
       if (activeUser?.id) {
         refreshAccountOrders(activeUser, { notifyOnChange: false });
       }
@@ -368,10 +296,6 @@ export function TrackOrderView({
         throw new Error(data.error || "Gagal membatalkan pesanan.");
       }
       setResult((prev) => ({ ...prev, order: data.order }));
-      upsertRecentOrder(data.order, data.order.payment_method, {
-        preserveOrder: true,
-        notifyOnChange: true,
-      });
       if (activeUser?.id) {
         refreshAccountOrders(activeUser, { notifyOnChange: false });
       }
@@ -408,10 +332,6 @@ export function TrackOrderView({
         );
       }
       setResult((prev) => ({ ...prev, order: data.order }));
-      upsertRecentOrder(data.order, data.order.payment_method, {
-        preserveOrder: true,
-        notifyOnChange: true,
-      });
       if (activeUser?.id) {
         refreshAccountOrders(activeUser, { notifyOnChange: false });
       }
@@ -564,13 +484,11 @@ export function TrackOrderView({
           </section>
         )}
 
-        {recentOrders.length > 0 && (
+        {activeUser && recentOrders.length > 0 && (
           <section className="rounded-2xl border border-subtle bg-surface p-5 space-y-4">
             <div>
               <h2 className="text-sm font-bold text-ink">
-                {activeUser
-                  ? `Daftar Pesanan Akun (${recentOrders.length})`
-                  : `Pesanan Kamu di Perangkat Ini (${recentOrders.length})`}
+                Daftar Pesanan Akun ({recentOrders.length})
               </h2>
               <p className="text-xs text-muted">
                 Filter berdasarkan tahap pesanan, lalu klik kode pesanan untuk
@@ -651,8 +569,7 @@ export function TrackOrderView({
                           }
                           fetchAndSelectOrder(
                             item.orderCode,
-                            item.customerWhatsapp,
-                            { preserveOrder: true }
+                            item.customerWhatsapp
                           );
                         }}
                         className="min-w-0 flex-1 text-left"
@@ -674,23 +591,6 @@ export function TrackOrderView({
                           {formatRupiah(item.totalAmount)}
                         </p>
                       </button>
-
-                      {!activeUser && (
-                        <motion.button
-                          type="button"
-                          onClick={() => {
-                            removeRecentOrder(item.orderCode);
-                            toast(
-                              `Kode ${item.orderCode} dihapus dari perangkat ini`
-                            );
-                          }}
-                          aria-label={`Hapus ${item.orderCode} dari daftar`}
-                          {...pressProps}
-                          className="min-h-11 shrink-0 rounded-md px-2 text-xs font-medium text-muted hover:text-chili-hover transition-colors"
-                        >
-                          Hapus
-                        </motion.button>
-                      )}
                     </div>
                   );
                 })}
@@ -831,10 +731,11 @@ export function TrackOrderView({
                 Info Pembayaran Resmi CimoFood
               </h2>
               <p className="text-sm text-muted">
-                Pilih kode pesanan di atas atau masukkan Kode Pesanan dan Nomor
-                HP / WhatsApp untuk memantau progresnya. Pembayaran QRIS
-                memiliki batas waktu 24 jam dan otomatis batal jika belum
-                diunggah bukti bayarnya.
+                {activeUser
+                  ? "Pilih kode pesanan di atas atau masukkan Kode Pesanan dan Nomor HP / WhatsApp untuk memantau progresnya."
+                  : "Masukkan Kode Pesanan dan Nomor HP / WhatsApp pada form di atas untuk memantau progresnya."}{" "}
+                Pembayaran QRIS memiliki batas waktu 24 jam dan otomatis batal
+                jika belum diunggah bukti bayarnya.
               </p>
             </div>
             <div className="flex flex-col gap-4 sm:flex-row sm:items-start">

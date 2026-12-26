@@ -16,9 +16,7 @@ import {
   clearOrderNotifications,
   markAllNotificationsRead,
   markNotificationRead,
-  syncRecentOrderStatuses,
   useOrderNotifications,
-  useRecentOrders,
 } from "@/lib/recent-orders";
 import { OrderCountdown } from "./OrderCountdown";
 import { useAuth } from "./AuthProvider";
@@ -54,17 +52,16 @@ export function SiteHeader() {
   const { totalCount, cartPulse, setDrawerOpen } = useCart();
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
-  const localRecentOrders = useRecentOrders();
-  const notifications = useOrderNotifications();
+  const activeUserId = !authLoading && user?.id ? user.id : null;
+  const notifications = useOrderNotifications(activeUserId);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
 
   const notifWrapRef = useRef(null);
   const accountWrapRef = useRef(null);
-  const activeOrdersRef = useRef([]);
 
-  const trackedOrders = user ? accountOrderSummaries : localRecentOrders;
+  const trackedOrders = !authLoading && user ? accountOrderSummaries : [];
   const navItems = [
     { href: "/", label: "Beranda" },
     { href: "/katalog", label: "Katalog" },
@@ -96,10 +93,6 @@ export function SiteHeader() {
 
   const unreadNotifCount = notifications.filter((n) => !n.read).length;
   const badgeCount = unreadNotifCount + unpaidOrders.length;
-
-  useEffect(() => {
-    activeOrdersRef.current = activeOrders;
-  }, [activeOrders]);
 
   useEffect(() => {
     if (!notifOpen && !accountOpen) return undefined;
@@ -135,26 +128,15 @@ export function SiteHeader() {
 
   // Periodically sync active buyer orders so status transitions trigger instant alerts.
   useEffect(() => {
-    if (!user && activeOrders.length === 0) return undefined;
+    if (!user?.id) return undefined;
     let cancelled = false;
 
     async function runSync() {
       if (cancelled || document.visibilityState === "hidden") return;
-      let newNotifs = [];
-
-      if (user?.id) {
-        const synced = await refreshAccountOrders(user, {
-          notifyOnChange: true,
-        });
-        newNotifs = synced.notifications || [];
-      } else {
-        const targets = activeOrdersRef.current;
-        if (targets.length === 0) return;
-        const synced = await syncRecentOrderStatuses(targets, {
-          notifyOnChange: true,
-        });
-        newNotifs = synced.notifications || [];
-      }
+      const synced = await refreshAccountOrders(user, {
+        notifyOnChange: true,
+      });
+      const newNotifs = synced.notifications || [];
 
       if (cancelled || !newNotifs.length) return;
       for (const notif of newNotifs) {
@@ -186,7 +168,7 @@ export function SiteHeader() {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [user, activeOrders.length, refreshAccountOrders, router]);
+  }, [user, refreshAccountOrders, router]);
 
   async function handleHeaderLogout() {
     setAccountOpen(false);
@@ -311,19 +293,19 @@ export function SiteHeader() {
                       Notifikasi Pesanan
                     </p>
                     <div className="flex items-center gap-2">
-                      {unreadNotifCount > 0 && (
+                      {activeUserId && unreadNotifCount > 0 && (
                         <button
                           type="button"
-                          onClick={markAllNotificationsRead}
+                          onClick={() => markAllNotificationsRead(activeUserId)}
                           className="text-[11px] font-semibold text-forest hover:underline"
                         >
                           Tandai dibaca
                         </button>
                       )}
-                      {notifications.length > 0 && (
+                      {activeUserId && notifications.length > 0 && (
                         <button
                           type="button"
-                          onClick={clearOrderNotifications}
+                          onClick={() => clearOrderNotifications(activeUserId)}
                           className="text-[11px] font-medium text-muted hover:text-chili-hover"
                         >
                           Bersihkan
@@ -333,71 +315,94 @@ export function SiteHeader() {
                   </div>
 
                   <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-0.5">
-                    {unpaidOrders.map((item) => (
-                      <Link
-                        key={`unpaid-${item.orderCode}`}
-                        href={`/cek-pesanan?code=${encodeURIComponent(
-                          item.orderCode
-                        )}&wa=${encodeURIComponent(item.customerWhatsapp)}`}
-                        onClick={() => setNotifOpen(false)}
-                        className="block rounded-xl border border-amber-bg/50 bg-sand p-3 hover:border-ink transition-colors"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-ink tabular-nums">
-                            Belum Bayar: {item.orderCode}
-                          </span>
-                          <OrderCountdown
-                            expiresAt={item.paymentExpiresAt}
-                            createdAt={item.createdAt}
-                            compact
-                          />
-                        </div>
-                        <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                          Segera scan QRIS TOKO ANDREAS dan unggah bukti bayar
-                          sebelum waktu 24 jam berakhir.
-                        </p>
-                      </Link>
-                    ))}
-
-                    {notifications.map((notif) => (
-                      <Link
-                        key={notif.id}
-                        href={`/cek-pesanan?code=${encodeURIComponent(
-                          notif.orderCode
-                        )}&wa=${encodeURIComponent(notif.customerWhatsapp)}`}
-                        onClick={() => {
-                          markNotificationRead(notif.id);
-                          setNotifOpen(false);
-                        }}
-                        className={`block rounded-xl border p-3 transition-colors ${
-                          notif.read
-                            ? "border-subtle bg-canvas hover:border-control"
-                            : "border-forest/45 bg-[var(--tint-forest-soft)] hover:border-forest"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-xs font-bold text-ink">
-                            {notif.title}
-                          </p>
-                          {!notif.read && (
-                            <span
-                              className="mt-1 h-2 w-2 shrink-0 rounded-full bg-forest"
-                              aria-label="Belum dibaca"
-                            />
-                          )}
-                        </div>
-                        <p className="mt-1 text-[11px] leading-relaxed text-muted">
-                          {notif.message}
-                        </p>
-                      </Link>
-                    ))}
-
-                    {unpaidOrders.length === 0 && notifications.length === 0 && (
+                    {authLoading ? (
                       <p className="py-5 text-center text-xs text-muted">
-                        Belum ada notifikasi pesanan baru. Update status bayar,
-                        pengemasan 4 lapis, dan pengiriman akan muncul otomatis
-                        di sini.
+                        Memuat notifikasi pesanan...
                       </p>
+                    ) : !user ? (
+                      <div className="space-y-3 py-4 text-center">
+                        <p className="text-xs leading-relaxed text-muted">
+                          Masuk ke akun untuk melihat notifikasi status bayar,
+                          pengemasan 4 lapis, dan pengiriman.
+                        </p>
+                        <Link
+                          href="/masuk?next=/cek-pesanan"
+                          onClick={() => setNotifOpen(false)}
+                          className="min-h-10 inline-flex items-center justify-center rounded-full bg-chili px-4 text-xs font-semibold text-white hover:bg-chili-hover transition-colors"
+                        >
+                          Masuk Akun
+                        </Link>
+                      </div>
+                    ) : (
+                      <>
+                        {unpaidOrders.map((item) => (
+                          <Link
+                            key={`unpaid-${item.orderCode}`}
+                            href={`/cek-pesanan?code=${encodeURIComponent(
+                              item.orderCode
+                            )}&wa=${encodeURIComponent(item.customerWhatsapp)}`}
+                            onClick={() => setNotifOpen(false)}
+                            className="block rounded-xl border border-amber-bg/50 bg-sand p-3 hover:border-ink transition-colors"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-bold text-ink tabular-nums">
+                                Belum Bayar: {item.orderCode}
+                              </span>
+                              <OrderCountdown
+                                expiresAt={item.paymentExpiresAt}
+                                createdAt={item.createdAt}
+                                compact
+                              />
+                            </div>
+                            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                              Segera scan QRIS TOKO ANDREAS dan unggah bukti
+                              bayar sebelum waktu 24 jam berakhir.
+                            </p>
+                          </Link>
+                        ))}
+
+                        {notifications.map((notif) => (
+                          <Link
+                            key={notif.id}
+                            href={`/cek-pesanan?code=${encodeURIComponent(
+                              notif.orderCode
+                            )}&wa=${encodeURIComponent(notif.customerWhatsapp)}`}
+                            onClick={() => {
+                              markNotificationRead(notif.id, activeUserId);
+                              setNotifOpen(false);
+                            }}
+                            className={`block rounded-xl border p-3 transition-colors ${
+                              notif.read
+                                ? "border-subtle bg-canvas hover:border-control"
+                                : "border-forest/45 bg-[var(--tint-forest-soft)] hover:border-forest"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <p className="text-xs font-bold text-ink">
+                                {notif.title}
+                              </p>
+                              {!notif.read && (
+                                <span
+                                  className="mt-1 h-2 w-2 shrink-0 rounded-full bg-forest"
+                                  aria-label="Belum dibaca"
+                                />
+                              )}
+                            </div>
+                            <p className="mt-1 text-[11px] leading-relaxed text-muted">
+                              {notif.message}
+                            </p>
+                          </Link>
+                        ))}
+
+                        {unpaidOrders.length === 0 &&
+                          notifications.length === 0 && (
+                            <p className="py-5 text-center text-xs text-muted">
+                              Belum ada notifikasi pesanan baru. Update status
+                              bayar, pengemasan 4 lapis, dan pengiriman akan
+                              muncul otomatis di sini.
+                            </p>
+                          )}
+                      </>
                     )}
                   </div>
                 </motion.div>

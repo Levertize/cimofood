@@ -1,88 +1,49 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
 import { ORDER_STATUS_META } from "./constants";
 
-const RECENT_ORDERS_KEY = "cimofood_recent_orders_v1";
+const LEGACY_RECENT_ORDERS_KEY = "cimofood_recent_orders_v1";
 const RECENT_ORDERS_EVENT = "cimofood-recent-orders-change";
-const NOTIFICATIONS_KEY = "cimofood_order_notifications_v1";
+const LEGACY_NOTIFICATIONS_KEY = "cimofood_order_notifications_v1";
+const NOTIFICATIONS_KEY_PREFIX = "cimofood_order_notifications_v2_";
 const NOTIFICATIONS_EVENT = "cimofood-order-notifications-change";
 const LEGACY_CART_KEY = "cimofood_cart_v1";
 const CART_EVENT = "cimofood-cart-change";
-const MAX_RECENT_ORDERS = 10;
 const MAX_NOTIFICATIONS = 20;
+const EMPTY_ARRAY = [];
 
-function subscribeRecentOrders(callback) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(RECENT_ORDERS_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(RECENT_ORDERS_EVENT, callback);
-  };
-}
-
-function getRecentOrdersSnapshot() {
-  try {
-    return window.localStorage.getItem(RECENT_ORDERS_KEY) || "[]";
-  } catch {
-    return "[]";
-  }
-}
-
-function subscribeNotifications(callback) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(NOTIFICATIONS_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(NOTIFICATIONS_EVENT, callback);
-  };
-}
-
-function getNotificationsSnapshot() {
-  try {
-    return window.localStorage.getItem(NOTIFICATIONS_KEY) || "[]";
-  } catch {
-    return "[]";
-  }
+function getNotificationsKey(userId) {
+  const cleanId = String(userId || "").trim();
+  if (!cleanId) return null;
+  return `${NOTIFICATIONS_KEY_PREFIX}${cleanId}`;
 }
 
 function getEmptyServerSnapshot() {
   return "[]";
 }
 
-function writeRecentOrders(nextList) {
+function readParsedNotifications(userId) {
+  const key = getNotificationsKey(userId);
+  if (!key || typeof window === "undefined") return [];
   try {
-    window.localStorage.setItem(RECENT_ORDERS_KEY, JSON.stringify(nextList));
-    window.dispatchEvent(new Event(RECENT_ORDERS_EVENT));
-  } catch {
-    // Abaikan jika penyimpanan lokal tidak tersedia
-  }
-}
-
-function readParsedRecentOrders() {
-  try {
-    const parsed = JSON.parse(getRecentOrdersSnapshot());
+    const parsed = JSON.parse(window.localStorage.getItem(key) || "[]");
     return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-function writeNotifications(nextList) {
+function writeNotifications(userId, nextList) {
+  const key = getNotificationsKey(userId);
+  if (!key || typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(NOTIFICATIONS_KEY, JSON.stringify(nextList));
-    window.dispatchEvent(new Event(NOTIFICATIONS_EVENT));
+    window.localStorage.setItem(key, JSON.stringify(nextList));
+    window.dispatchEvent(
+      new CustomEvent(NOTIFICATIONS_EVENT, { detail: { key } })
+    );
   } catch {
     // Abaikan jika penyimpanan lokal tidak tersedia
-  }
-}
-
-function readParsedNotifications() {
-  try {
-    const parsed = JSON.parse(getNotificationsSnapshot());
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
   }
 }
 
@@ -140,14 +101,15 @@ function buildStatusTransitionCopy(order) {
 }
 
 export function pushOrderNotification({
+  userId,
   orderCode,
   customerWhatsapp,
   status,
   title,
   message,
-}) {
-  if (!orderCode || !title) return null;
-  const existing = readParsedNotifications();
+} = {}) {
+  if (!userId || !orderCode || !title) return null;
+  const existing = readParsedNotifications(userId);
   const entry = {
     id: `${orderCode}-${status}-${Date.now()}-${Math.random()
       .toString(36)
@@ -161,40 +123,46 @@ export function pushOrderNotification({
     read: false,
   };
   const next = [entry, ...existing].slice(0, MAX_NOTIFICATIONS);
-  writeNotifications(next);
+  writeNotifications(userId, next);
   return entry;
 }
 
-export function markNotificationRead(id) {
-  const existing = readParsedNotifications();
+export function markNotificationRead(id, userId) {
+  if (!id || !userId) return;
+  const existing = readParsedNotifications(userId);
   const next = existing.map((item) =>
     item.id === id ? { ...item, read: true } : item
   );
-  writeNotifications(next);
+  writeNotifications(userId, next);
 }
 
-export function markAllNotificationsRead() {
-  const existing = readParsedNotifications();
+export function markAllNotificationsRead(userId) {
+  if (!userId) return;
+  const existing = readParsedNotifications(userId);
   if (existing.every((item) => item.read)) return;
-  writeNotifications(existing.map((item) => ({ ...item, read: true })));
+  writeNotifications(
+    userId,
+    existing.map((item) => ({ ...item, read: true }))
+  );
 }
 
-export function clearOrderNotifications() {
-  writeNotifications([]);
+export function clearOrderNotifications(userId) {
+  if (!userId) return;
+  writeNotifications(userId, []);
 }
 
 /**
- * Clears unscoped buyer notification/order caches and legacy cart key on logout.
+ * Purges legacy unscoped buyer notification/order/cart keys from localStorage.
  */
 export function clearLocalBuyerCaches() {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.removeItem(NOTIFICATIONS_KEY);
+    window.localStorage.removeItem(LEGACY_NOTIFICATIONS_KEY);
   } catch {
     // Abaikan jika penyimpanan lokal tidak tersedia
   }
   try {
-    window.localStorage.removeItem(RECENT_ORDERS_KEY);
+    window.localStorage.removeItem(LEGACY_RECENT_ORDERS_KEY);
   } catch {
     // Abaikan jika penyimpanan lokal tidak tersedia
   }
@@ -212,194 +180,83 @@ export function clearLocalBuyerCaches() {
   }
 }
 
-export function useOrderNotifications() {
+export function useOrderNotifications(userId) {
+  const storageKey = getNotificationsKey(userId);
+
+  const subscribe = useCallback(
+    (callback) => {
+      if (!storageKey) return () => {};
+      function handleStorage(event) {
+        if (!event.key || event.key === storageKey) {
+          callback();
+        }
+      }
+      function handleCustom(event) {
+        const changedKey = event?.detail?.key;
+        if (!changedKey || changedKey === storageKey) {
+          callback();
+        }
+      }
+      window.addEventListener("storage", handleStorage);
+      window.addEventListener(NOTIFICATIONS_EVENT, handleCustom);
+      return () => {
+        window.removeEventListener("storage", handleStorage);
+        window.removeEventListener(NOTIFICATIONS_EVENT, handleCustom);
+      };
+    },
+    [storageKey]
+  );
+
+  const getSnapshot = useCallback(() => {
+    if (!storageKey) return "[]";
+    try {
+      return window.localStorage.getItem(storageKey) || "[]";
+    } catch {
+      return "[]";
+    }
+  }, [storageKey]);
+
   const raw = useSyncExternalStore(
-    subscribeNotifications,
-    getNotificationsSnapshot,
+    subscribe,
+    getSnapshot,
     getEmptyServerSnapshot
   );
 
   return useMemo(() => {
+    if (!storageKey) return EMPTY_ARRAY;
     try {
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed : EMPTY_ARRAY;
     } catch {
-      return [];
+      return EMPTY_ARRAY;
     }
-  }, [raw]);
+  }, [storageKey, raw]);
 }
 
 /**
- * Inserts or updates a buyer order entry in localStorage for quick client-side status tracking.
- * When `preserveOrder` is true, updates in place so newest orders stay first.
- * When `notifyOnChange` is true and status or packing photo changes, pushes an alert notification.
+ * Legacy no-op: guest orders are no longer persisted to unscoped localStorage.
  */
-export function upsertRecentOrder(
-  order,
-  paymentPreference,
-  options = {}
-) {
-  if (!order?.order_code || !order?.customer_whatsapp) return null;
-  const code = String(order.order_code).trim().toUpperCase();
-  const existing = readParsedRecentOrders();
-  const existingIdx = existing.findIndex((item) => item.orderCode === code);
-  const previous = existingIdx !== -1 ? existing[existingIdx] : null;
-
-  const hasPaymentProof = Boolean(
-    order.payment_proof_signed_url || order.payment_proof_url
-  );
-  const hasPackingProof = Boolean(
-    order.packing_proof_signed_url || order.packing_proof_url
-  );
-
-  const entry = {
-    orderCode: code,
-    customerWhatsapp: String(order.customer_whatsapp).trim(),
-    customerName: order.customer_name || previous?.customerName || "",
-    status: order.status || previous?.status || "menunggu_pembayaran",
-    paymentMethod:
-      order.payment_method ||
-      previous?.paymentMethod ||
-      (paymentPreference === "cod_tunai" ? "cod_tunai" : "qris"),
-    paymentExpiresAt:
-      order.payment_expires_at !== undefined
-        ? order.payment_expires_at
-        : previous?.paymentExpiresAt || null,
-    cancelReason:
-      order.cancel_reason !== undefined
-        ? order.cancel_reason
-        : previous?.cancelReason || null,
-    hasPaymentProof:
-      order.payment_proof_signed_url !== undefined ||
-      order.payment_proof_url !== undefined
-        ? hasPaymentProof
-        : Boolean(previous?.hasPaymentProof),
-    hasPackingProof:
-      order.packing_proof_signed_url !== undefined ||
-      order.packing_proof_url !== undefined
-        ? hasPackingProof
-        : Boolean(previous?.hasPackingProof),
-    totalAmount: Number(order.total_amount ?? previous?.totalAmount ?? 0),
-    shippingCost: Number(order.shipping_cost ?? previous?.shippingCost ?? 0),
-    courier: order.courier || previous?.courier || "",
-    trackingNumber: order.tracking_number || previous?.trackingNumber || null,
-    paymentPreference:
-      paymentPreference ||
-      previous?.paymentPreference ||
-      order.payment_method ||
-      "qris",
-    createdAt:
-      order.created_at || previous?.createdAt || new Date().toISOString(),
-    updatedAt: order.updated_at || new Date().toISOString(),
-  };
-
-  let createdNotification = null;
-  if (options.notifyOnChange && previous) {
-    const statusChanged = previous.status !== entry.status;
-    const packingJustAdded = !previous.hasPackingProof && entry.hasPackingProof;
-
-    if (statusChanged) {
-      const copy = buildStatusTransitionCopy(order);
-      createdNotification = pushOrderNotification({
-        orderCode: code,
-        customerWhatsapp: entry.customerWhatsapp,
-        status: entry.status,
-        title: copy.title,
-        message: copy.message,
-      });
-    } else if (packingJustAdded) {
-      createdNotification = pushOrderNotification({
-        orderCode: code,
-        customerWhatsapp: entry.customerWhatsapp,
-        status: entry.status,
-        title: `Foto bukti packing ${code} tersedia`,
-        message:
-          "Admin baru saja mengunggah foto dokumentasi packing aman 4 lapis untuk pesananmu.",
-      });
-    }
-  }
-
-  let next;
-  if (options.preserveOrder && existingIdx !== -1) {
-    next = existing.map((item, idx) => (idx === existingIdx ? entry : item));
-  } else {
-    next = [entry, ...existing.filter((item) => item.orderCode !== code)].slice(
-      0,
-      MAX_RECENT_ORDERS
-    );
-  }
-
-  writeRecentOrders(next);
-  return createdNotification;
+export function upsertRecentOrder() {
+  return null;
 }
 
 /**
- * Removes an order code from local browser tracking history.
+ * Legacy no-op: guest orders are no longer persisted to unscoped localStorage.
  */
-export function removeRecentOrder(orderCode) {
-  const cleanCode = String(orderCode || "").trim().toUpperCase();
-  const existing = readParsedRecentOrders();
-  writeRecentOrders(existing.filter((item) => item.orderCode !== cleanCode));
-}
+export function removeRecentOrder() {}
 
 /**
- * React hook returning saved client orders ordered from newest to oldest.
+ * Legacy compatibility hook: always returns an empty list because orders are account-scoped.
  */
 export function useRecentOrders() {
-  const raw = useSyncExternalStore(
-    subscribeRecentOrders,
-    getRecentOrdersSnapshot,
-    getEmptyServerSnapshot
-  );
-
-  return useMemo(() => {
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }, [raw]);
+  return EMPTY_ARRAY;
 }
 
 /**
- * Refreshes live statuses from the track endpoint without scrambling list order.
- * Returns { orders, notifications } where notifications holds newly triggered status-change alerts.
+ * Legacy no-op: guest order polling via unscoped localStorage has been removed.
  */
-export async function syncRecentOrderStatuses(orderRefs, options = {}) {
-  if (!Array.isArray(orderRefs) || orderRefs.length === 0) {
-    return { orders: [], notifications: [] };
-  }
-  const notifyOnChange = options.notifyOnChange !== false;
-  const targets = orderRefs.slice(0, 6);
-  const notifications = [];
-
-  const results = await Promise.allSettled(
-    targets.map(async (item) => {
-      const res = await fetch(
-        `/api/orders/track?code=${encodeURIComponent(
-          item.orderCode
-        )}&wa=${encodeURIComponent(item.customerWhatsapp)}`
-      );
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data?.order) {
-        const notif = upsertRecentOrder(data.order, item.paymentPreference, {
-          preserveOrder: true,
-          notifyOnChange,
-        });
-        if (notif) notifications.push(notif);
-        return data.order;
-      }
-      return null;
-    })
-  );
-
-  const orders = results
-    .map((r) => (r.status === "fulfilled" ? r.value : null))
-    .filter(Boolean);
-
-  return { orders, notifications };
+export async function syncRecentOrderStatuses() {
+  return { orders: [], notifications: [] };
 }
 
 /**
@@ -407,7 +264,9 @@ export async function syncRecentOrderStatuses(orderRefs, options = {}) {
  * and pushes notifications when status transitions or a packing proof photo appears.
  */
 export function reconcileAccountOrderNotifications(userId, orders, options = {}) {
-  if (!userId || !Array.isArray(orders)) return [];
+  if (!userId || !Array.isArray(orders) || typeof window === "undefined") {
+    return [];
+  }
   const notifyOnChange = options.notifyOnChange !== false;
   const storageKey = `cimofood_seen_orders_v1_${userId}`;
 
@@ -444,6 +303,7 @@ export function reconcileAccountOrderNotifications(userId, orders, options = {})
       if (prev.status !== snapshot.status) {
         const copy = buildStatusTransitionCopy(order);
         const notif = pushOrderNotification({
+          userId,
           orderCode: code,
           customerWhatsapp: order.customer_whatsapp || "",
           status: snapshot.status,
@@ -453,6 +313,7 @@ export function reconcileAccountOrderNotifications(userId, orders, options = {})
         if (notif) created.push(notif);
       } else if (!prev.hasPackingProof && snapshot.hasPackingProof) {
         const notif = pushOrderNotification({
+          userId,
           orderCode: code,
           customerWhatsapp: order.customer_whatsapp || "",
           status: snapshot.status,
