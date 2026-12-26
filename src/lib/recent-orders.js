@@ -7,6 +7,8 @@ const RECENT_ORDERS_KEY = "cimofood_recent_orders_v1";
 const RECENT_ORDERS_EVENT = "cimofood-recent-orders-change";
 const NOTIFICATIONS_KEY = "cimofood_order_notifications_v1";
 const NOTIFICATIONS_EVENT = "cimofood-order-notifications-change";
+const LEGACY_CART_KEY = "cimofood_cart_v1";
+const CART_EVENT = "cimofood-cart-change";
 const MAX_RECENT_ORDERS = 10;
 const MAX_NOTIFICATIONS = 20;
 
@@ -179,6 +181,35 @@ export function markAllNotificationsRead() {
 
 export function clearOrderNotifications() {
   writeNotifications([]);
+}
+
+/**
+ * Clears unscoped buyer notification/order caches and legacy cart key on logout.
+ */
+export function clearLocalBuyerCaches() {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(NOTIFICATIONS_KEY);
+  } catch {
+    // Abaikan jika penyimpanan lokal tidak tersedia
+  }
+  try {
+    window.localStorage.removeItem(RECENT_ORDERS_KEY);
+  } catch {
+    // Abaikan jika penyimpanan lokal tidak tersedia
+  }
+  try {
+    window.localStorage.removeItem(LEGACY_CART_KEY);
+  } catch {
+    // Abaikan jika penyimpanan lokal tidak tersedia
+  }
+  try {
+    window.dispatchEvent(new Event(NOTIFICATIONS_EVENT));
+    window.dispatchEvent(new Event(RECENT_ORDERS_EVENT));
+    window.dispatchEvent(new Event(CART_EVENT));
+  } catch {
+    // Abaikan jika event browser gagal dipicu
+  }
 }
 
 export function useOrderNotifications() {

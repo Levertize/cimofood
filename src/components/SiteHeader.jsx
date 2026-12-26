@@ -195,6 +195,22 @@ export function SiteHeader() {
     router.refresh();
   }
 
+  function handleOpenCart() {
+    if (authLoading) return;
+    setNotifOpen(false);
+    setAccountOpen(false);
+    if (!user) {
+      toast.info("Masuk terlebih dahulu untuk membuka keranjang.");
+      if (pathname !== "/masuk" && pathname !== "/daftar") {
+        const nextTarget =
+          !pathname || pathname === "/" ? "/katalog" : pathname;
+        router.push(`/masuk?next=${encodeURIComponent(nextTarget)}`);
+      }
+      return;
+    }
+    setDrawerOpen(true);
+  }
+
   function getBannerCtaText(status) {
     if (isUnpaidOrderStatus(status)) return "Bayar QRIS & Kirim Bukti";
     if (status === "verifikasi_bayar") return "Lihat Status Verifikasi";
@@ -521,10 +537,14 @@ export function SiteHeader() {
 
           <motion.button
             type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label={`Buka keranjang belanja, ${totalCount} item`}
+            onClick={handleOpenCart}
+            aria-label={
+              !authLoading && user
+                ? `Buka keranjang belanja, ${totalCount} item`
+                : "Masuk untuk membuka keranjang"
+            }
             {...pressProps}
-            className="min-h-11 inline-flex items-center gap-1 rounded-full border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:gap-2 sm:px-4 sm:text-sm"
+            className="min-h-11 min-w-11 inline-flex items-center justify-center gap-1 rounded-full border border-control bg-surface px-2.5 text-xs font-semibold text-ink hover:bg-sand transition-colors sm:gap-2 sm:px-4 sm:text-sm"
           >
             <motion.svg
               key={`cart-icon-${cartPulse}`}
@@ -549,15 +569,17 @@ export function SiteHeader() {
               <path d="M6 6L5 3H2" />
             </motion.svg>
             <span className="hidden sm:inline">Keranjang</span>
-            <motion.span
-              key={`cart-badge-${totalCount}`}
-              initial={reduceMotion ? false : { scale: 0.72 }}
-              animate={{ scale: 1 }}
-              transition={SPRING.pop}
-              className="inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1.5 py-0.5 text-xs font-bold text-white tabular-nums sm:min-w-6"
-            >
-              {totalCount}
-            </motion.span>
+            {!authLoading && user && (
+              <motion.span
+                key={`cart-badge-${totalCount}`}
+                initial={reduceMotion ? false : { scale: 0.72 }}
+                animate={{ scale: 1 }}
+                transition={SPRING.pop}
+                className="inline-flex min-w-5 items-center justify-center rounded-full bg-chili px-1.5 py-0.5 text-xs font-bold text-white tabular-nums sm:min-w-6"
+              >
+                {totalCount}
+              </motion.span>
+            )}
           </motion.button>
 
           <motion.button
@@ -599,7 +621,12 @@ export function SiteHeader() {
           >
             <div className="space-y-3 px-4 py-3">
               <div className="rounded-xl border border-subtle bg-canvas p-3">
-                {user ? (
+                {authLoading ? (
+                  <div
+                    aria-hidden="true"
+                    className="h-9 w-full rounded-lg bg-sand/70"
+                  />
+                ) : user ? (
                   <div className="space-y-2.5">
                     <div className="flex items-center gap-2.5">
                       <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-forest text-xs font-bold text-white">
@@ -643,7 +670,7 @@ export function SiteHeader() {
                 ) : (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-muted">
-                      Masuk agar pesanan &amp; alamat tersimpan rapi.
+                      Masuk untuk membuka keranjang &amp; memesan.
                     </p>
                     <div className="flex items-center gap-2">
                       <Link

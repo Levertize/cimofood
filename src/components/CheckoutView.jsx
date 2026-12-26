@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
@@ -26,7 +26,6 @@ import {
 import {
   pushOrderNotification,
   upsertRecentOrder,
-  useRecentOrders,
 } from "@/lib/recent-orders";
 import { OrderCountdown } from "./OrderCountdown";
 import { OrderProgressTracker } from "./motion/OrderProgressTracker";
@@ -46,12 +45,16 @@ function getToneBadgeClass(tone) {
 
 export function CheckoutView({ products = [], packingFee, initialUser = null }) {
   const router = useRouter();
-  const { user, accountOrderSummaries, refreshAccountOrders, refreshUser } =
-    useAuth();
-  const activeUser = user || initialUser;
+  const {
+    user,
+    loading: authLoading,
+    accountOrderSummaries,
+    refreshAccountOrders,
+    refreshUser,
+  } = useAuth();
+  const activeUser = authLoading ? initialUser : user;
   const { items, hydrated, subtotal, updateQuantity, clearCart } = useCart();
-  const localRecentOrders = useRecentOrders();
-  const recentOrders = activeUser ? accountOrderSummaries : localRecentOrders;
+  const recentOrders = accountOrderSummaries;
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
   const [listRef] = useAutoAnimate({
@@ -324,6 +327,20 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
     } finally {
       setCancelling(false);
     }
+  }
+
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.replace("/masuk?next=/checkout");
+    }
+  }, [authLoading, user, router]);
+
+  if (!authLoading && !user) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12 text-sm text-muted">
+        Mengalihkan ke halaman masuk...
+      </div>
+    );
   }
 
   if (!hydrated) {
@@ -824,17 +841,13 @@ export function CheckoutView({ products = [], packingFee, initialUser = null }) 
               <h2 className="font-display text-xl font-bold text-ink">
                 1. Data Penerima &amp; Pengantaran
               </h2>
-              {activeUser ? (
+              {activeUser && (
                 <Link
                   href="/akun"
                   className="rounded-full border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-3 py-1 text-xs font-semibold text-[var(--tint-forest-ink)] hover:opacity-90"
                 >
                   Akun: {activeUser.email}
                 </Link>
-              ) : (
-                <span className="text-xs font-semibold text-muted">
-                  Langsung di web
-                </span>
               )}
             </div>
 

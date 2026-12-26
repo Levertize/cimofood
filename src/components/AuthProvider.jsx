@@ -10,6 +10,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import {
+  clearLocalBuyerCaches,
   reconcileAccountOrderNotifications,
   toOrderSummaryItem,
 } from "@/lib/recent-orders";
@@ -146,6 +147,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Tetap bersihkan state lokal meskipun jaringan terputus
     }
+    clearLocalBuyerCaches();
     setUser(null);
     setAccountOrders([]);
     setOrdersLoaded(true);

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
+import { toast } from "sonner";
 import { LOW_STOCK_THRESHOLD } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
 import {
@@ -11,6 +12,7 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
+import { useAuth } from "./AuthProvider";
 import { useCart } from "./CartProvider";
 import { FlavorMini, flavorLabel, getFlavorPalette } from "./FlavorArt";
 
@@ -295,6 +297,7 @@ function VariantCard({
 export function VarianShowcase({ products }) {
   const router = useRouter();
   const items = products.filter((p) => p.category === "varian");
+  const { user, loading: authLoading } = useAuth();
   const { addItem } = useCart();
   const reduceMotion = useSafeReducedMotion();
 
@@ -333,6 +336,12 @@ export function VarianShowcase({ products }) {
 
   function handleQuickBuy(product, variant) {
     if (getVariantStock(variant) <= 0) return;
+    if (authLoading) return;
+    if (!user) {
+      toast.info("Masuk dulu untuk membeli atau menambah produk ke keranjang.");
+      router.push(`/masuk?next=${encodeURIComponent("/#varian")}`);
+      return;
+    }
     const added = addItem(product, variant, 1, {
       silent: true,
       allowExistingForBuyNow: true,
@@ -344,6 +353,12 @@ export function VarianShowcase({ products }) {
 
   function handleAddToCart(product, variant) {
     if (getVariantStock(variant) <= 0) return;
+    if (authLoading) return;
+    if (!user) {
+      toast.info("Masuk dulu untuk membeli atau menambah produk ke keranjang.");
+      router.push(`/masuk?next=${encodeURIComponent("/#varian")}`);
+      return;
+    }
     const added = addItem(product, variant, 1);
     if (!added) return;
     const key = `${product.id}-${variant.id}`;

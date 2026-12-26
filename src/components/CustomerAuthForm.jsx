@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { sanitizeNextPath } from "@/lib/auth-redirect";
 import { getPressProps, useSafeReducedMotion } from "@/lib/motion-tokens";
 import { useAuth } from "./AuthProvider";
-import { useCart } from "./CartProvider";
 
 const ACCOUNT_BENEFITS = [
   {
@@ -34,13 +33,14 @@ const ACCOUNT_BENEFITS = [
 export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
   const router = useRouter();
   const { setUser, refreshAccountOrders } = useAuth();
-  const { totalCount } = useCart();
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
 
   const isRegister = initialMode === "register";
   const safeNext = sanitizeNextPath(nextPath, "/");
   const isCheckoutRedirect = safeNext.startsWith("/checkout");
+  const isCatalogRedirect =
+    safeNext.startsWith("/katalog") || safeNext.startsWith("/#varian");
   const isOrdersRedirect = safeNext.startsWith("/cek-pesanan");
 
   const [fullName, setFullName] = useState("");
@@ -90,7 +90,9 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
         isRegister ? "Akun CimoFood berhasil dibuat!" : "Berhasil masuk!",
         {
           description: isCheckoutRedirect
-            ? "Keranjangmu tetap utuh. Melanjutkan ke halaman Checkout."
+            ? "Melanjutkan ke halaman Checkout."
+            : isCatalogRedirect
+            ? "Sekarang kamu bisa membuka keranjang dan mulai memilih produk."
             : `Selamat datang${
                 data.user?.fullName ? `, ${data.user.fullName}` : ""
               }.`,
@@ -116,7 +118,9 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
           </p>
           <h1 className="mt-2 font-display text-3xl font-bold leading-tight tracking-[-0.02em] text-ink text-balance">
             {isCheckoutRedirect
-              ? "Satu langkah lagi sebelum checkout."
+              ? "Masuk dulu sebelum melanjutkan ke checkout."
+              : isCatalogRedirect
+              ? "Masuk dulu untuk membuka keranjang & memesan."
               : isOrdersRedirect
               ? "Masuk untuk melihat semua pesananmu."
               : isRegister
@@ -125,10 +129,12 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
           </h1>
           <p className="mt-3 text-sm leading-relaxed text-muted">
             {isCheckoutRedirect
-              ? totalCount > 0
-                ? `${totalCount} item di keranjangmu tetap aman tersimpan. Setelah masuk, data penerima otomatis terisi dan pesanan langsung terhubung ke akunmu.`
-                : "Setelah masuk, data penerima otomatis terisi dan setiap pesanan langsung tercatat rapi di akunmu."
-              : "Akun langsung aktif setelah daftar tanpa menunggu email konfirmasi, sehingga kamu bisa langsung checkout QRIS atau COD."}
+              ? "Keranjang dan halaman checkout hanya aktif setelah masuk akun agar data penerima terisi otomatis dan setiap pesanan tercatat rapi."
+              : isCatalogRedirect
+              ? "Akun diperlukan sebelum membuka keranjang, menambah produk, atau memesan. Setelah berhasil masuk, kamu langsung kembali ke halaman produk."
+              : isOrdersRedirect
+              ? "Setelah masuk, seluruh riwayat pesanan, foto packing 4 lapis, dan notifikasi status langsung sinkron di akunmu."
+              : "Akun langsung aktif setelah daftar tanpa menunggu email konfirmasi, sehingga kamu bisa langsung menggunakan keranjang dan checkout QRIS atau COD."}
           </p>
 
           <ol className="mt-6 divide-y divide-subtle border-y border-subtle">
@@ -206,11 +212,12 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
             </p>
           </div>
 
-          {isCheckoutRedirect && (
+          {(isCheckoutRedirect || isCatalogRedirect) && (
             <div className="mt-4 rounded-xl border border-[var(--tint-forest-border)] bg-[var(--tint-forest-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--tint-forest-ink)]">
-              <strong>Keranjang tetap aman:</strong> setelah berhasil{" "}
+              <strong>Login diperlukan untuk belanja:</strong> setelah berhasil{" "}
               {isRegister ? "daftar" : "masuk"}, kamu langsung diarahkan kembali
-              ke halaman Checkout.
+              ke {isCheckoutRedirect ? "halaman Checkout" : "halaman produk"}{" "}
+              untuk membuka keranjang dan memesan.
             </div>
           )}
 
@@ -353,9 +360,13 @@ export function CustomerAuthForm({ initialMode = "login", nextPath = "/" }) {
                 : isRegister
                 ? isCheckoutRedirect
                   ? "Buat Akun & Lanjut ke Checkout"
+                  : isCatalogRedirect
+                  ? "Buat Akun & Lanjut Belanja"
                   : "Buat Akun Pembeli"
                 : isCheckoutRedirect
                 ? "Masuk & Lanjut ke Checkout"
+                : isCatalogRedirect
+                ? "Masuk & Lanjut Belanja"
                 : "Masuk ke Akun"}
             </motion.button>
           </form>

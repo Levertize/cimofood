@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
+import { toast } from "sonner";
 import { LOW_STOCK_THRESHOLD } from "@/lib/constants";
 import { formatRupiah } from "@/lib/pricing";
 import {
@@ -20,6 +21,7 @@ import {
   HampersMiniIcon,
 } from "./motion/CatalogArt";
 import { FlavorMini, flavorLabel, getFlavorPalette } from "./FlavorArt";
+import { useAuth } from "./AuthProvider";
 import { useCart } from "./CartProvider";
 
 function getVariantStock(v) {
@@ -132,6 +134,7 @@ export function CatalogView({ products, packingFee }) {
     return map;
   });
 
+  const { user, loading: authLoading } = useAuth();
   const { addItem, totalCount, subtotal, setDrawerOpen } = useCart();
   const reduceMotion = useSafeReducedMotion();
   const pressProps = getPressProps(reduceMotion);
@@ -182,9 +185,31 @@ export function CatalogView({ products, packingFee }) {
   }, [products, category, query]);
 
   const hasActiveFilter = category !== "semua" || query.trim().length > 0;
+  const hasActiveCart = !authLoading && Boolean(user) && totalCount > 0;
+
+  const returnPath = useMemo(() => {
+    const params = new URLSearchParams();
+    if (category && category !== "semua") {
+      params.set("kategori", category);
+    }
+    const trimmedQuery = query.trim();
+    if (trimmedQuery) {
+      params.set("cari", trimmedQuery);
+    }
+    const qs = params.toString();
+    return qs ? `/katalog?${qs}` : "/katalog";
+  }, [category, query]);
+
+  const loginRedirectHref = `/masuk?next=${encodeURIComponent(returnPath)}`;
 
   function handleBuyNow(product, variant) {
     if (getVariantStock(variant) <= 0) return;
+    if (authLoading) return;
+    if (!user) {
+      toast.info("Masuk dulu untuk membeli atau menambah produk ke keranjang.");
+      router.push(loginRedirectHref);
+      return;
+    }
     const added = addItem(product, variant, 1, {
       silent: true,
       allowExistingForBuyNow: true,
@@ -196,6 +221,12 @@ export function CatalogView({ products, packingFee }) {
 
   function handleAddToCart(product, variant) {
     if (getVariantStock(variant) <= 0) return;
+    if (authLoading) return;
+    if (!user) {
+      toast.info("Masuk dulu untuk membeli atau menambah produk ke keranjang.");
+      router.push(loginRedirectHref);
+      return;
+    }
     const added = addItem(product, variant, 1);
     if (!added) return;
     const key = `${product.id}-${variant.id}`;
@@ -258,7 +289,7 @@ export function CatalogView({ products, packingFee }) {
           </div>
 
           <AnimatePresence initial={false}>
-            {totalCount > 0 && (
+            {hasActiveCart && (
               <motion.button
                 key="header-cart-trigger"
                 type="button"
@@ -732,7 +763,7 @@ export function CatalogView({ products, packingFee }) {
           aria-label="Ringkasan belanja katalog"
           className="mt-10 rounded-2xl border border-subtle bg-sand/80 p-5 sm:p-6"
         >
-          {totalCount > 0 ? (
+          {hasActiveCart ? (
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-xs font-semibold text-forest">
@@ -770,6 +801,26 @@ export function CatalogView({ products, packingFee }) {
                   Lanjut ke Checkout
                 </Link>
               </div>
+            </div>
+          ) : !user ? (
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="font-display text-lg font-bold text-ink sm:text-xl">
+                  Masuk dulu untuk membuka keranjang &amp; memesan
+                </h2>
+                <p className="mt-1 text-sm leading-relaxed text-muted">
+                  Login akun CimoFood agar pilihan rasa, alamat pengantaran, dan
+                  riwayat pesanan langsung tersimpan di akunmu. Biaya packing 4
+                  lapis ({formatRupiah(packingFee)}) cukup dihitung sekali per
+                  pesanan.
+                </p>
+              </div>
+              <Link
+                href={loginRedirectHref}
+                className="min-h-11 inline-flex shrink-0 items-center justify-center rounded-full bg-ink px-5 text-sm font-semibold text-canvas hover:opacity-90 transition-opacity"
+              >
+                Masuk untuk Mulai Belanja
+              </Link>
             </div>
           ) : (
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

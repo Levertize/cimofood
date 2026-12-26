@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -19,39 +20,69 @@ import {
   getPressProps,
   useSafeReducedMotion,
 } from "@/lib/motion-tokens";
+import { useAuth } from "./AuthProvider";
 import { SlidingRupiah } from "./motion/MotionPrimitives";
 
-const STORAGE_KEY = "cimofood_cart_v1";
+const LEGACY_STORAGE_KEY = "cimofood_cart_v1";
+const STORAGE_KEY_PREFIX = "cimofood_cart_v2_";
 const CART_EVENT = "cimofood-cart-change";
 const CartContext = createContext(null);
-
-function subscribeCart(callback) {
-  window.addEventListener("storage", callback);
-  window.addEventListener(CART_EVENT, callback);
-  return () => {
-    window.removeEventListener("storage", callback);
-    window.removeEventListener(CART_EVENT, callback);
-  };
-}
-
-function getCartSnapshot() {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) || "[]";
-  } catch {
-    return "[]";
-  }
-}
 
 function getServerCartSnapshot() {
   return "[]";
 }
 
-function writeCartStorage(nextItems) {
+function writeCartStorage(storageKey, nextItems) {
+  if (!storageKey) return;
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextItems));
-    window.dispatchEvent(new Event(CART_EVENT));
+    window.localStorage.setItem(storageKey, JSON.stringify(nextItems));
+    window.dispatchEvent(
+      new CustomEvent(CART_EVENT, { detail: { key: storageKey } })
+    );
   } catch {
     // Abaikan jika penyimpanan browser penuh atau diblokir
+  }
+}
+
+function isValidCartItem(item) {
+  if (!item || typeof item !== "object") return false;
+  if (typeof item.variantId !== "string" || !item.variantId.trim()) {
+    return false;
+  }
+  if (typeof item.productId !== "string" || !item.productId.trim()) {
+    return false;
+  }
+  if (typeof item.productName !== "string" || !item.productName.trim()) {
+    return false;
+  }
+  if (
+    typeof item.quantity !== "number" ||
+    !Number.isFinite(item.quantity) ||
+    item.quantity <= 0
+  ) {
+    return false;
+  }
+  if (
+    typeof item.sellPrice !== "number" ||
+    !Number.isFinite(item.sellPrice) ||
+    item.sellPrice < 0
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function parseCartItems(rawCart) {
+  try {
+    const parsed = JSON.parse(rawCart);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isValidCartItem).map((item) => ({
+      ...item,
+      sizeLabel: typeof item.sizeLabel === "string" ? item.sizeLabel : "",
+      quantity: Math.min(99, Math.max(1, Math.floor(item.quantity))),
+    }));
+  } catch {
+    return [];
   }
 }
 
@@ -124,29 +155,90 @@ function AnimatedCartList({ items, reduceMotion, updateQuantity }) {
 }
 
 export function CartProvider({ children }) {
+  const { user, loading: authLoading } = useAuth();
+  const activeUserId = !authLoading && user?.id ? String(user.id) : null;
+  const storageKey = activeUserId ? `${STORAGE_KEY_PREFIX}${activeUserId}` : null;
+  const hydrated = !authLoading;
+
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      // Abaikan jika penyimpanan browser diblokir
+    }
+  }, []);
+
+  const subscribeCart = useCallback(
+    (callback) => {
+      if (!storageKey) return () => {};
+      function handleStorage(event) {
+        if (!event.key || event.key === storageKey) {
+          callback();
+        }
+      }
+      function handleCartEvent(event) {
+        const changedKey = event?.detail?.key;
+        if (!changedKey || changedKey === storageKey) {
+          callback();
+        }
+      }
+      window.addEventListener("storage", handleStorage);
+      window.addEventListener(CART_EVENT, handleCartEvent);
+      return () => {
+        window.removeEventListener("storage", handleStorage);
+        window.removeEventListener(CART_EVENT, handleCartEvent);
+      };
+    },
+    [storageKey]
+  );
+
+  const getCartSnapshot = useCallback(() => {
+    if (!storageKey) return "[]";
+    try {
+      return window.localStorage.getItem(storageKey) || "[]";
+    } catch {
+      return "[]";
+    }
+  }, [storageKey]);
+
   const rawCart = useSyncExternalStore(
     subscribeCart,
     getCartSnapshot,
     getServerCartSnapshot
   );
 
-  const items = useMemo(() => {
-    try {
-      const parsed = JSON.parse(rawCart);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }, [rawCart]);
+  const items = useMemo(
+    () => (storageKey ? parseCartItems(rawCart) : []),
+    [storageKey, rawCart]
+  );
 
   const reduceMotion = useSafeReducedMotion();
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerOwnerId, setDrawerOwnerId] = useState(null);
+  const effectiveDrawerOpen = Boolean(
+    activeUserId && drawerOwnerId === activeUserId
+  );
+
+  const setDrawerOpen = useCallback(
+    (next) => {
+      setDrawerOwnerId((prevOwner) => {
+        if (!activeUserId) {
+          return null;
+        }
+        const wasOpen = prevOwner === activeUserId;
+        const shouldOpen =
+          typeof next === "function" ? Boolean(next(wasOpen)) : Boolean(next);
+        return shouldOpen ? activeUserId : null;
+      });
+    },
+    [activeUserId]
+  );
+
   const [cartPulse, setCartPulse] = useState(0);
   const drawerRef = useRef(null);
   const lastFocusedRef = useRef(null);
 
   useEffect(() => {
-    if (!drawerOpen) return;
+    if (!effectiveDrawerOpen) return;
     lastFocusedRef.current = document.activeElement;
     const panel = drawerRef.current;
     const closeBtn = panel?.querySelector("button[data-close-drawer]");
@@ -154,7 +246,7 @@ export function CartProvider({ children }) {
 
     function onKeyDown(e) {
       if (e.key === "Escape") {
-        setDrawerOpen(false);
+        setDrawerOwnerId(null);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -164,16 +256,38 @@ export function CartProvider({ children }) {
         lastFocusedRef.current.focus();
       }
     };
-  }, [drawerOpen]);
+  }, [effectiveDrawerOpen]);
 
   function addItem(product, variant, qty = 1, options = {}) {
-    const availableStock = resolveVariantStock(variant);
-    if (availableStock <= 0) {
-      toast.error(`${product.name} (${variant.size_label}) sedang habis.`);
+    if (!storageKey) {
       return false;
     }
 
-    const existing = items.find((it) => it.variantId === variant.id);
+    const variantId = String(variant?.id || "").trim();
+    const productId = String(product?.id || "").trim();
+    const productName = String(product?.name || "").trim();
+    const sellPrice = Number(variant?.sell_price);
+    const parsedQty = Math.floor(Number(qty));
+
+    if (
+      !variantId ||
+      !productId ||
+      !productName ||
+      !Number.isFinite(sellPrice) ||
+      sellPrice < 0 ||
+      !Number.isFinite(parsedQty) ||
+      parsedQty <= 0
+    ) {
+      return false;
+    }
+
+    const availableStock = resolveVariantStock(variant);
+    if (availableStock <= 0) {
+      toast.error(`${productName} (${variant.size_label}) sedang habis.`);
+      return false;
+    }
+
+    const existing = items.find((it) => it.variantId === variantId);
     const currentQty = existing ? existing.quantity : 0;
 
     if (currentQty >= availableStock) {
@@ -181,47 +295,47 @@ export function CartProvider({ children }) {
         return true;
       }
       toast.warning(
-        `Stok ${product.name} (${variant.size_label}) hanya tersisa ${availableStock}.`,
-        { id: `cart-limit-${variant.id}` }
+        `Stok ${productName} (${variant.size_label}) hanya tersisa ${availableStock}.`,
+        { id: `cart-limit-${variantId}` }
       );
       return false;
     }
 
-    const cappedQty = Math.min(availableStock, 99, currentQty + qty);
+    const cappedQty = Math.min(availableStock, 99, currentQty + parsedQty);
     const next = existing
       ? items.map((it) =>
-          it.variantId === variant.id
+          it.variantId === variantId
             ? {
                 ...it,
                 quantity: cappedQty,
                 stockQty: availableStock,
-                sellPrice: variant.sell_price,
+                sellPrice,
               }
             : it
         )
       : [
           ...items,
           {
-            variantId: variant.id,
-            productId: product.id,
-            productName: product.name,
+            variantId,
+            productId,
+            productName,
             imageUrl:
               product.image_url || "/placeholders/product-placeholder.svg",
-            sizeLabel: variant.size_label,
+            sizeLabel: String(variant.size_label || ""),
             weightGrams: variant.weight_grams,
-            sellPrice: variant.sell_price,
+            sellPrice,
             stockQty: availableStock,
             quantity: cappedQty,
           },
         ];
 
     const nextTotal = next.reduce((sum, it) => sum + it.quantity, 0);
-    writeCartStorage(next);
+    writeCartStorage(storageKey, next);
     setCartPulse((n) => n + 1);
 
     if (!options.silent) {
-      toast.success(`${product.name} (${variant.size_label}) masuk keranjang`, {
-        id: `cart-add-${variant.id}`,
+      toast.success(`${productName} (${variant.size_label}) masuk keranjang`, {
+        id: `cart-add-${variantId}`,
         description: `Total ${nextTotal} item siap di-checkout.`,
         action: {
           label: "Lihat Keranjang",
@@ -233,8 +347,17 @@ export function CartProvider({ children }) {
   }
 
   function updateQuantity(variantId, nextQty, maxStockOverride) {
+    if (!storageKey) {
+      return false;
+    }
+
+    const parsedNextQty = Math.floor(Number(nextQty));
+    if (!Number.isFinite(parsedNextQty)) {
+      return false;
+    }
+
     const target = items.find((it) => it.variantId === variantId);
-    if (!target) return;
+    if (!target) return false;
 
     const maxStock =
       typeof maxStockOverride === "number"
@@ -243,22 +366,23 @@ export function CartProvider({ children }) {
         ? Math.max(0, target.stockQty)
         : 99;
 
-    if (nextQty > maxStock && maxStock > 0) {
+    let finalQty = parsedNextQty;
+    if (finalQty > maxStock && maxStock > 0) {
       toast.warning(
         `Stok ${target.productName} (${target.sizeLabel}) hanya tersisa ${maxStock}.`,
         { id: `cart-limit-${variantId}` }
       );
-      nextQty = maxStock;
+      finalQty = maxStock;
     }
 
     const next =
-      nextQty <= 0
+      finalQty <= 0
         ? items.filter((it) => it.variantId !== variantId)
         : items.map((it) =>
             it.variantId === variantId
               ? {
                   ...it,
-                  quantity: Math.min(99, nextQty),
+                  quantity: Math.min(99, finalQty),
                   stockQty:
                     typeof maxStockOverride === "number"
                       ? maxStockOverride
@@ -266,21 +390,43 @@ export function CartProvider({ children }) {
                 }
               : it
           );
-    writeCartStorage(next);
+    writeCartStorage(storageKey, next);
 
-    if (nextQty <= 0) {
+    if (finalQty <= 0) {
       toast(`${target.productName} (${target.sizeLabel}) dihapus dari keranjang`, {
         id: `cart-remove-${variantId}`,
       });
     }
+    return true;
+  }
+
+  function removeItem(variantId) {
+    if (!storageKey) {
+      return false;
+    }
+
+    const target = items.find((it) => it.variantId === variantId);
+    if (!target) return false;
+
+    const next = items.filter((it) => it.variantId !== variantId);
+    writeCartStorage(storageKey, next);
+    toast(`${target.productName} (${target.sizeLabel}) dihapus dari keranjang`, {
+      id: `cart-remove-${variantId}`,
+    });
+    return true;
   }
 
   function clearCart(silent = false) {
+    if (!storageKey) {
+      return false;
+    }
+
     const hadItems = items.length > 0;
-    writeCartStorage([]);
+    writeCartStorage(storageKey, []);
     if (!silent && hadItems) {
       toast("Keranjang belanja dikosongkan", { id: "cart-clear" });
     }
+    return true;
   }
 
   const totalCount = items.reduce((sum, it) => sum + it.quantity, 0);
@@ -295,21 +441,22 @@ export function CartProvider({ children }) {
       <CartContext.Provider
         value={{
           items,
-          hydrated: true,
+          hydrated,
           totalCount,
           subtotal,
           cartPulse,
-          drawerOpen,
+          drawerOpen: effectiveDrawerOpen,
           setDrawerOpen,
           addItem,
           updateQuantity,
+          removeItem,
           clearCart,
         }}
       >
         {children}
 
         <AnimatePresence>
-          {drawerOpen && (
+          {effectiveDrawerOpen && (
             <div className="fixed inset-0 z-50 flex justify-end">
               <motion.div
                 key="cart-backdrop"
