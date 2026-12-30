@@ -163,7 +163,7 @@ export default function WhatsAppBuilder({
                   {pack.shortPrice}
                 </span>
               </div>
-              <p className="mt-1.5 text-xs font-medium text-[#4a4237]">
+              <p className="font-display mt-1.5 text-[11px] font-normal leading-[1.55] text-[#4a4237]">
                 {pack.desc}
               </p>
             </button>

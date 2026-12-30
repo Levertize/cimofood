@@ -243,7 +243,7 @@ export default function FlavorShowcase({ onSelectForWhatsApp }) {
                   <SpiceDots level={flavor.spiceLevel} darkText />
                 </div>
 
-                <p className="mt-2 line-clamp-2 text-xs font-semibold leading-snug text-[#1c1710]/85 sm:text-sm">
+                <p className="font-display mt-2 line-clamp-2 text-[11px] font-normal leading-[1.55] text-[#1c1710]/85 sm:text-xs">
                   {flavor.tagline}
                 </p>
 
@@ -334,7 +334,7 @@ export default function FlavorShowcase({ onSelectForWhatsApp }) {
                   {activeFlavor.name}
                 </h3>
 
-                <p className="mt-4 text-base font-medium leading-relaxed opacity-95 sm:text-lg">
+                <p className="font-display mt-4 text-[13px] font-normal leading-[1.7] opacity-95 sm:text-sm">
                   {activeFlavor.description}
                 </p>
 

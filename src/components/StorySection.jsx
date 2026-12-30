@@ -167,7 +167,7 @@ export default function StorySection() {
           gsap.set(stickerRef.current, { scale: 0.4, y: 20, opacity: 0 });
           gsap.set(lines, { yPercent: 115 });
           gsap.set([...p1Chars, ...p2Chars], { opacity: 0 });
-          gsap.set([cursorP1Ref.current, cursorP2Ref.current], { opacity: 0 });
+          gsap.set([cursorP1Ref.current, cursorP2Ref.current], { autoAlpha: 0 });
           stabiloWraps.forEach((wrap) => {
             const ink = wrap.querySelector(".stabilo-ink");
             const label = wrap.querySelector(".stabilo-label");
@@ -292,7 +292,7 @@ export default function StorySection() {
             );
 
           // 3. Scroll-driven Typewriter for Paragraph 1 ("CimoFood hadir...") (0.20 -> 0.42)
-          tl.set(cursorP1Ref.current, { opacity: 1 }, 0.2)
+          tl.set(cursorP1Ref.current, { autoAlpha: 1 }, 0.2)
             .to(
               p1Chars,
               {
@@ -302,10 +302,10 @@ export default function StorySection() {
               },
               0.2
             )
-            .set(cursorP1Ref.current, { opacity: 0 }, 0.415);
+            .set(cursorP1Ref.current, { autoAlpha: 0 }, 0.415);
 
           // 4. Scroll-driven Typewriter for Paragraph 2 ("Kami memakai sistem...") (0.41 -> 0.60)
-          tl.set(cursorP2Ref.current, { opacity: 1 }, 0.415)
+          tl.set(cursorP2Ref.current, { autoAlpha: 1 }, 0.415)
             .to(
               p2Chars,
               {
@@ -315,7 +315,7 @@ export default function StorySection() {
               },
               0.415
             )
-            .set(cursorP2Ref.current, { opacity: 0 }, 0.605);
+            .set(cursorP2Ref.current, { autoAlpha: 0 }, 0.605);
 
           // 5. Stabilo Highlighter sweep right after typing completes + high-contrast text flip (0.58 -> 0.72)
           stabiloWraps.forEach((wrap, idx) => {
@@ -709,8 +709,8 @@ export default function StorySection() {
             </h2>
 
             {/* Typewriter Paragraph 1 */}
-            <p className="story-p1 mt-5 text-base font-medium leading-relaxed text-[#dbe4ff] sm:text-lg">
-              <strong className="text-[#ffe14d]">
+            <p className="story-p1 font-display mt-5 text-[13px] font-normal leading-[1.75] text-[#dbe4ff] sm:text-[14.5px]">
+              <strong className="font-bold text-[#ffe14d]">
                 <TypeChars text="CimoFood" />
               </strong>
               <TypeChars text=" hadir menghubungkan langsung camilan legendaris " />
@@ -719,12 +719,12 @@ export default function StorySection() {
               <span
                 ref={cursorP1Ref}
                 aria-hidden="true"
-                className="ml-1 inline-block h-[1.05em] w-[3px] translate-y-[2px] animate-pulse bg-[#ffe14d] align-baseline"
+                className="ml-1 inline-block h-[1.05em] w-[3px] translate-y-[2px] bg-[#ffe14d] align-baseline"
               />
             </p>
 
             {/* Typewriter Paragraph 2 */}
-            <p className="story-p2 mt-3.5 text-sm leading-relaxed text-[#dbe4ff]/95 sm:text-base">
+            <p className="story-p2 font-display mt-3.5 text-xs font-normal leading-[1.75] text-[#dbe4ff]/95 sm:text-[13.5px]">
               <TypeChars text="Kami memakai sistem " />
               <StabiloWord text="pre-order" color="#ff6b35" />
               <TypeChars text=" yang jujur dan praktis: kamu cukup tanya stok dan kirim draft pesan lewat WhatsApp, tim kami mengambilkan produk paling segar langsung dari rumah produksi, lalu serah terima langsung dengan " />
@@ -733,7 +733,7 @@ export default function StorySection() {
               <span
                 ref={cursorP2Ref}
                 aria-hidden="true"
-                className="ml-1 inline-block h-[1.05em] w-[3px] translate-y-[2px] animate-pulse bg-[#ffe14d] align-baseline"
+                className="ml-1 inline-block h-[1.05em] w-[3px] translate-y-[2px] bg-[#ffe14d] align-baseline"
               />
             </p>
 
@@ -763,17 +763,17 @@ export default function StorySection() {
                     </span>
                   )}
 
-                  <div className="font-display tabular-nums text-lg font-black leading-tight">
+                  <div className="font-display tabular-nums text-base font-black leading-tight sm:text-[17px]">
                     {idx === 0 ? (
                       <span ref={yearCounterRef}>2017</span>
                     ) : (
                       fact.value
                     )}
                   </div>
-                  <div className="mt-1 text-xs font-extrabold uppercase tracking-wide text-[#1c1710]/80">
+                  <div className="font-display mt-1.5 text-[10px] font-bold uppercase tracking-wide text-[#1c1710]/85">
                     {fact.label}
                   </div>
-                  <p className="mt-2 text-xs leading-snug text-[#1c1710]/90">
+                  <p className="font-display mt-2 text-[11px] font-normal leading-[1.55] text-[#1c1710]/90">
                     {fact.detail}
                   </p>
                 </div>

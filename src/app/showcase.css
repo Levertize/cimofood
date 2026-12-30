@@ -52,7 +52,7 @@ body {
   margin: 0;
   background-color: var(--bg-canvas);
   color: var(--ink-on-canvas);
-  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  font-family: var(--font-display), system-ui, -apple-system, sans-serif;
   line-height: 1.55;
   overflow-x: clip;
   transition: background-color 0.3s ease, color 0.3s ease;

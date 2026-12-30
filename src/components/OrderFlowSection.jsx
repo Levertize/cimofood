@@ -666,7 +666,7 @@ export default function OrderFlowSection() {
                       {item.title}
                     </h3>
 
-                    <p className="mt-2.5 text-sm font-medium leading-relaxed text-[#1c1710]/90">
+                    <p className="font-display mt-2.5 text-[11.5px] font-normal leading-[1.65] text-[#1c1710]/90">
                       {item.desc}
                     </p>
                   </div>
