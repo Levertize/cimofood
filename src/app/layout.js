@@ -1,43 +1,46 @@
-import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
-import "./globals.css";
-import { AuthProvider } from "@/components/AuthProvider";
-import { CartProvider } from "@/components/CartProvider";
-import { ThemeSync } from "@/components/ThemeToggle";
-import { AppToaster } from "@/components/AppToaster";
+import { Plus_Jakarta_Sans, Unbounded } from "next/font/google";
+import "lenis/dist/lenis.css";
+import "./showcase.css";
+import SmoothScroll from "@/components/SmoothScroll";
+import AppToaster from "@/components/AppToaster";
 
-const fraunces = Fraunces({
+const unbounded = Unbounded({
   subsets: ["latin"],
+  weight: ["400", "700", "900"],
+  variable: "--font-display",
   display: "swap",
-  variable: "--font-fraunces",
 });
 
-const jakarta = Plus_Jakarta_Sans({
+const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-body",
   display: "swap",
-  variable: "--font-jakarta",
 });
 
 export const metadata = {
-  title: "CimoFood | Reseller Resmi UMKM Cimoring",
+  title: "CimoFood — Keripik Cimoring Purwokerto, Pesta Rasa Sejak 2017",
   description:
-    "Camilan keripik Cimoring asli berizin PIRT dan Halal sejak 2017. Pesan langsung dari produsen dengan kemasan aman 4 lapis.",
+    "Product showcase resmi CimoFood untuk Keripik Cimoring UMKM Purwokerto sejak 2017. Halal & berizin PIRT Dinkes. 6 varian rasa, 3 ukuran kemasan, pre-order & tanya stok langsung lewat WhatsApp.",
+  keywords: [
+    "CimoFood",
+    "Keripik Cimoring",
+    "UMKM Purwokerto",
+    "Camilan Purwokerto",
+    "Keripik Halal PIRT",
+  ],
 };
 
 export default function RootLayout({ children }) {
   return (
     <html
       lang="id"
+      className={`${unbounded.variable} ${plusJakartaSans.variable}`}
       suppressHydrationWarning
-      className={`${fraunces.variable} ${jakarta.variable} antialiased`}
     >
-      <body className="min-h-dvh flex flex-col bg-canvas text-ink font-sans">
-        <ThemeSync />
-        <a href="#main-content" className="skip-link">
-          Langsung ke konten utama
-        </a>
-        <AuthProvider>
-          <CartProvider>{children}</CartProvider>
-        </AuthProvider>
+      <body className="antialiased selection:bg-[#ffe14d] selection:text-[#1c1710]">
+        <SmoothScroll />
+        {children}
         <AppToaster />
       </body>
     </html>

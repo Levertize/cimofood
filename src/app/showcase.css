@@ -1,0 +1,205 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #1d3fd6;
+  --bg-canvas-deep: #1531b0;
+  --bg-panel: #fffdf5;
+  --bg-yellow: #ffe14d;
+  --bg-orange: #ff6b35;
+  --bg-halal: #dcfce7;
+  --ink: #1c1710;
+  --ink-on-canvas: #ffffff;
+  --ink-muted-canvas: #dbe4ff;
+  --ink-muted-light: #4a4237;
+  --halal-ink: #14532d;
+  --shadow-color: #1c1710;
+  --border-color: #1c1710;
+  --header-bg: rgba(29, 63, 214, 0.88);
+}
+
+html[data-theme="dark"] {
+  --bg-canvas: #0d132e;
+  --bg-canvas-deep: #070b1e;
+  --bg-panel: #161e42;
+  --bg-yellow: #ffe14d;
+  --bg-orange: #ff6b35;
+  --bg-halal: #14532d;
+  --ink: #1c1710;
+  --ink-on-canvas: #fffdf5;
+  --ink-muted-canvas: #cbd5e1;
+  --ink-muted-light: #cbd5e1;
+  --halal-ink: #dcfce7;
+  --shadow-color: #050713;
+  --border-color: #ffe14d;
+  --header-bg: rgba(13, 19, 46, 0.9);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background-color: var(--bg-canvas);
+  color: var(--ink-on-canvas);
+  scroll-padding-top: 84px;
+}
+
+html.modal-open {
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--ink-on-canvas);
+  font-family: var(--font-body), system-ui, -apple-system, sans-serif;
+  line-height: 1.55;
+  overflow-x: clip;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+.font-display {
+  font-family: var(--font-display), system-ui, sans-serif;
+}
+
+.font-body {
+  font-family: var(--font-body), system-ui, sans-serif;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@layer components {
+  /* Brutalist Surfaces & Controls */
+  .brutal-panel {
+    border: 4px solid #1c1710;
+    box-shadow: 8px 8px 0 var(--shadow-color);
+  }
+
+  html[data-theme="dark"] .brutal-panel-dark-aware {
+    border-color: #ffe14d;
+    box-shadow: 8px 8px 0 #050713;
+  }
+
+  .brutal-card-lg {
+    border: 5px solid #1c1710;
+    box-shadow: 12px 12px 0 var(--shadow-color);
+  }
+
+  .btn-pop {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.55rem;
+    white-space: nowrap;
+    border: 4px solid #1c1710;
+    box-shadow: 6px 6px 0 var(--shadow-color);
+    font-family: var(--font-display), system-ui, sans-serif;
+    font-weight: 900;
+    line-height: 1.1;
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.16s ease;
+  }
+}
+
+.btn-pop:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 8px 8px 0 var(--shadow-color);
+}
+
+.btn-pop:active {
+  transform: translate(3px, 3px);
+  box-shadow: 2px 2px 0 var(--shadow-color);
+}
+
+.btn-pop:focus-visible,
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 3px solid #ffe14d;
+  outline-offset: 3px;
+}
+
+.btn-pop-yellow {
+  background-color: #ffe14d;
+  color: #1c1710;
+}
+
+.btn-pop-orange {
+  background-color: #ff6b35;
+  color: #1c1710;
+}
+
+.btn-pop-white {
+  background-color: #fffdf5;
+  color: #1c1710;
+}
+
+.btn-pop-ink {
+  background-color: #1c1710;
+  color: #ffe14d;
+  border-color: #1c1710;
+}
+
+/* Kinetic Tapes */
+.tape-band {
+  overflow: hidden;
+  border-top: 4px solid #1c1710;
+  border-bottom: 4px solid #1c1710;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* Click-origin circular clip-path detail modal */
+.det-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  visibility: hidden;
+  pointer-events: none;
+  clip-path: circle(0px at var(--origin-x, 50%) var(--origin-y, 50%));
+  transition: clip-path 0.68s cubic-bezier(0.7, 0, 0.2, 1),
+    visibility 0s linear 0.68s;
+}
+
+.det-overlay.is-open {
+  visibility: visible;
+  pointer-events: auto;
+  clip-path: circle(155vmax at var(--origin-x, 50%) var(--origin-y, 50%));
+  transition: clip-path 0.68s cubic-bezier(0.7, 0, 0.2, 1),
+    visibility 0s linear 0s;
+}
+
+.det-content {
+  opacity: 0;
+  transform: translateY(24px);
+  transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.det-overlay.is-open .det-content {
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 0.45s ease 0.28s,
+    transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.28s;
+}
+
+/* Hide scrollbars cleanly for mobile horizontal rail */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .det-overlay,
+  .det-content,
+  .btn-pop {
+    transition: none !important;
+  }
+}

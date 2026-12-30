@@ -1,0 +1,22 @@
+# CimoFood Product Showcase — Execution Tasks (`docs/TASKS.md`)
+
+- [x] Analisis laporan UAS 13 halaman & struktur repo lama `cimofood`
+- [x] Kunci referensi visual & animasi (`Cimoring, pesta rasa` Pop-Poster HTML) + spesifikasi produk 6 rasa & 3 ukuran (`180g 13K`, `200g 16K`, `250g 19K`)
+- [x] Tulis dokumentasi `docs/SPEC.md`, `docs/DESIGN.md`, `docs/TASKS.md`
+- [x] Generate foto studio `public/images/cimoring-jagung-manis.jpg` agar ke-6 rasa seragam
+- [x] Bersihkan total file marketplace, Supabase, Midtrans, auth, admin, dan aset QRIS lama
+- [x] Pasang `lenis`, `gsap`, `@gsap/react`, `lucide-react` & rapikan `package.json`
+- [x] Bangun data produk terpusat (`src/data/cimoring.js`) & helper generator draft WhatsApp (`src/lib/whatsapp.js`)
+- [x] Bangun provider SmoothScroll (`Lenis` + `ScrollTrigger.update`) & Theme Toggle (Light Pop Cobalt / Dark Midnight Cobalt)
+- [x] Implementasi seluruh bab storytelling:
+  - [x] Header minimalis + Theme Toggle + CTA WA
+  - [x] Bab 1: Zoom-Through Typographic Hero (`CIMORING`) + reveal punchline & lencana Halal/PIRT
+  - [x] Kinetic Counter-Scrolling Marquee Tapes
+  - [x] Bab 2: Cerita UMKM Cimoring Sejak 2017
+  - [x] Bab 3: Galeri Horizontal 6 Rasa dengan foto studio asli + Click-Origin Circular Clip-Path Detail Modal
+  - [x] Bab 4: Roda Putar Rasa Interaktif (SVG 6 potongan berlabel + shortcut ke Draft WA)
+  - [x] Bab 5: Alur Pre-Order & COD (4 langkah)
+  - [x] Bab 6: Contact & Interactive WhatsApp Draft Builder (multi-rasa, ukuran, jumlah, lokasi COD, live preview tanya stok + redirect `wa.me/6287825056812`)
+  - [x] Footer bersih (`CIMOFOOD`, Purwokerto, Halal & PIRT, `@cimoringsolid`, WA)
+- [x] Visual QA via browser di Desktop (`1440px`) & Mobile (`390px`) serta Light/Dark Mode + perbaikan polish mobile header & scroll offset
+- [x] Verifikasi `npm run lint` & `npm run build` (0 error, static prerendered) dan deploy ke Netlify (`cimofood.netlify.app`)
